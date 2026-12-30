@@ -731,14 +731,36 @@ export function simulateCircuit(
     }
 
     const matchedEscPads = new Set<string>();
-    for (const mp of motorPads) {
-      for (const ep of escBankPads) {
+    const phaseEscIndex: number[] = [-1, -1, -1];
+    for (let i = 0; i < motorPads.length; i++) {
+      const mp = motorPads[i];
+      for (let j = 0; j < escBankPads.length; j++) {
+        const ep = escBankPads[j];
         if (uf.connected(mp, ep)) {
           matchedEscPads.add(ep);
+          if (phaseEscIndex[i] === -1) {
+            phaseEscIndex[i] = j;
+          }
         }
       }
     }
     const phasesConnected = motorFaulted ? 0 : matchedEscPads.size;
+    let actualDirection: 'CW' | 'CCW' | null = null;
+    let directionReversed = false;
+    if (phasesConnected === 3 && !motorFaulted && phaseEscIndex.every((idx) => idx >= 0)) {
+      // 3-phase brushless permutation parity:
+      // Even inversions (0 or 2: A-B-C, B-C-A, C-A-B) => normal rotation.
+      // Odd inversions (1 or 3: any 2 phase wires swapped) => physical motor reversal (CW <-> CCW).
+      const [pA, pB, pC] = phaseEscIndex;
+      const inversions = (pA > pB ? 1 : 0) + (pA > pC ? 1 : 0) + (pB > pC ? 1 : 0);
+      directionReversed = inversions % 2 === 1;
+      actualDirection = directionReversed
+        ? expectedDirs[m] === 'CW'
+          ? 'CCW'
+          : 'CW'
+        : expectedDirs[m];
+    }
+
     if (phasesConnected > 0 && phasesConnected < 3 && !motorFaulted) {
       pushFault({
         id: `motor:partial_${m}`,
@@ -763,6 +785,8 @@ export function simulateCircuit(
       phasesConnected,
       signalConnected,
       expectedDirection: expectedDirs[m],
+      actualDirection,
+      directionReversed,
       spinning: false,
       faulted: motorFaulted,
     });

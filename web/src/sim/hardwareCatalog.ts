@@ -79,11 +79,11 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
     pcbSilkscreen: 'SPEEDYBEE F405 V4',
     pcbColorHex: '#181c22',
     accentColorHex: '#f59e0b',
-    size: { x: 4.4, y: 0.22, z: 4.3 },
+    size: { x: 4.6, y: 0.22, z: 4.5 },
     elrsUartLabel: 'Top-Right UART2 (G·4V5·R2·T2)',
     gpsUartLabel: 'Bottom-Left UART6 (SDA·SCL / 4V5·G·T6·R6)',
     description:
-      '30.5×30.5mm stack FC (USB-C right, all 53 pads interactive incl. D1–D4 LEDs, S9/M5–M8, 5V/G/BAT, BZ+/BZ-, T/C).',
+      '30.5×30.5mm stack FC (USB-C right, all 61 pads interactive incl. all 4 corner G·5V·D1–D4 LED triplets, S9/M5–M8, 5V/G/BAT, BZ+/BZ-, T/C).',
     padLabels: {
       // Rear 8-pin ESC header
       'fc:tel': 'T',
@@ -139,11 +139,19 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
       'fc:tx_vtx': 'T1',
       'fc:rx_vtx': 'R1',
       'fc:sbus_bot': 'SBUS',
-      // 4 Corner RGB LED Strip Pads beside M3 mounting holes
+      // 4 Corner RGB LED Strip Triplets beside M3 screw holes (G · 5V · D4/D2/D3/D1 — exact hardware photo)
+      'fc:gnd_c4': 'G',
+      'fc:5v_c4': '5V',
       'fc:led_d4': 'D4',
+      'fc:gnd_c2': 'G',
+      'fc:5v_c2': '5V',
       'fc:led_d2': 'D2',
       'fc:led_d3': 'D3',
+      'fc:5v_c3': '5V',
+      'fc:gnd_c3': 'G',
       'fc:led_d1': 'D1',
+      'fc:5v_c1': '5V',
+      'fc:gnd_c1': 'G',
     },
     padPositions: {
       // Top outer row (10 cols @ -1.26..+1.26 pitch 0.28): 5V G CAM CC R5 3V3 G 4V5 R2 T2
@@ -200,11 +208,23 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
       'fc:m1': { x: 0.42, y: 0.116, z: 1.92 },
       'fc:vbat': { x: 0.7, y: 0.116, z: 1.92 },
       'fc:gnd': { x: 0.98, y: 0.116, z: 1.92 },
-      // 4 Corner RGB LED Strip Pads beside M3 screw holes (D4 TL, D2 TR, D3 BL, D1 BR)
-      'fc:led_d4': { x: -1.96, y: 0.116, z: -1.96 },
-      'fc:led_d2': { x: 1.96, y: 0.116, z: -1.96 },
-      'fc:led_d3': { x: -1.96, y: 0.116, z: 1.96 },
-      'fc:led_d1': { x: 1.96, y: 0.116, z: 1.96 },
+      // 4 Corner RGB LED Strip Triplets beside M3 screw holes (exact outer arc of SpeedyBee F405 V4 photo)
+      // Top-Left corner: G (left) · 5V (corner) · D4 (top)
+      'fc:gnd_c4': { x: -2.14, y: 0.116, z: -1.65 },
+      'fc:5v_c4': { x: -2.08, y: 0.116, z: -2.04 },
+      'fc:led_d4': { x: -1.65, y: 0.116, z: -2.1 },
+      // Top-Right corner: G (top) · 5V (corner) · D2 (right)
+      'fc:gnd_c2': { x: 1.65, y: 0.116, z: -2.1 },
+      'fc:5v_c2': { x: 2.08, y: 0.116, z: -2.04 },
+      'fc:led_d2': { x: 2.14, y: 0.116, z: -1.65 },
+      // Bottom-Left corner: D3 (left) · 5V (corner) · G (bottom)
+      'fc:led_d3': { x: -2.14, y: 0.116, z: 1.65 },
+      'fc:5v_c3': { x: -2.08, y: 0.116, z: 2.04 },
+      'fc:gnd_c3': { x: -1.65, y: 0.116, z: 2.1 },
+      // Bottom-Right corner: D1 (bottom) · 5V (corner) · G (right)
+      'fc:led_d1': { x: 1.65, y: 0.116, z: 2.1 },
+      'fc:5v_c1': { x: 2.08, y: 0.116, z: 2.04 },
+      'fc:gnd_c1': { x: 2.14, y: 0.116, z: 1.65 },
     },
   },
   speedybee_f405_wing_app: {
@@ -678,7 +698,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
       'Top-bench Flight Controller directly above ESC. Switch between SpeedyBee F405 V4, SpeedyBee F405 WING APP, and TBS Lucid H743 Wing.',
     spreadPos: { x: 0, y: 0.22, z: -2.65 },
     stackPos: { x: 0, y: 1.45, z: 0 },
-    size: { x: 4.4, y: 0.22, z: 4.3 },
+    size: { x: 4.6, y: 0.22, z: 4.5 },
     pads: [
       {
         id: 'fc:m4',
@@ -1170,6 +1190,27 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:sbus_bot'],
         recommendedColor: 'yellow',
       },
+      // Four M3 corner LED-strip pad triplets (G · 5V · D1–D4) wrapping around each screw hole
+      {
+        id: 'fc:gnd_c4',
+        componentId: 'fc',
+        label: 'G',
+        role: 'GND',
+        maxVoltage: 25.2,
+        functionNote: 'Front-Left M3 corner Ground pad (LED strip triplet G·5V·D4) — safe GND return.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:gnd_c4'],
+        recommendedColor: 'black',
+      },
+      {
+        id: 'fc:5v_c4',
+        componentId: 'fc',
+        label: '5V',
+        role: 'PWR_5V_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        functionNote: 'Front-Left M3 corner regulated 5V BEC pad (LED strip triplet G·5V·D4) — safe 5V power.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:5v_c4'],
+        recommendedColor: 'red',
+      },
       {
         id: 'fc:led_d4',
         componentId: 'fc',
@@ -1179,6 +1220,26 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         functionNote: 'Front-Left Corner RGB LED Strip Data (WS2812B 800kHz — NOT a PWM servo pad!).',
         localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:led_d4'],
         recommendedColor: 'green',
+      },
+      {
+        id: 'fc:gnd_c2',
+        componentId: 'fc',
+        label: 'G',
+        role: 'GND',
+        maxVoltage: 25.2,
+        functionNote: 'Front-Right M3 corner Ground pad (LED strip triplet G·5V·D2) — safe GND return.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:gnd_c2'],
+        recommendedColor: 'black',
+      },
+      {
+        id: 'fc:5v_c2',
+        componentId: 'fc',
+        label: '5V',
+        role: 'PWR_5V_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        functionNote: 'Front-Right M3 corner regulated 5V BEC pad (LED strip triplet G·5V·D2) — safe 5V power.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:5v_c2'],
+        recommendedColor: 'red',
       },
       {
         id: 'fc:led_d2',
@@ -1201,6 +1262,26 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         recommendedColor: 'green',
       },
       {
+        id: 'fc:5v_c3',
+        componentId: 'fc',
+        label: '5V',
+        role: 'PWR_5V_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        functionNote: 'Rear-Left M3 corner regulated 5V BEC pad (LED strip triplet D3·5V·G) — safe 5V power.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:5v_c3'],
+        recommendedColor: 'red',
+      },
+      {
+        id: 'fc:gnd_c3',
+        componentId: 'fc',
+        label: 'G',
+        role: 'GND',
+        maxVoltage: 25.2,
+        functionNote: 'Rear-Left M3 corner Ground pad (LED strip triplet D3·5V·G) — safe GND return.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:gnd_c3'],
+        recommendedColor: 'black',
+      },
+      {
         id: 'fc:led_d1',
         componentId: 'fc',
         label: 'D1',
@@ -1209,6 +1290,26 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         functionNote: 'Rear-Right Corner RGB LED Strip Data (WS2812B 800kHz — NOT a PWM servo pad!).',
         localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:led_d1'],
         recommendedColor: 'green',
+      },
+      {
+        id: 'fc:5v_c1',
+        componentId: 'fc',
+        label: '5V',
+        role: 'PWR_5V_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        functionNote: 'Rear-Right M3 corner regulated 5V BEC pad (LED strip triplet D1·5V·G) — safe 5V power.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:5v_c1'],
+        recommendedColor: 'red',
+      },
+      {
+        id: 'fc:gnd_c1',
+        componentId: 'fc',
+        label: 'G',
+        role: 'GND',
+        maxVoltage: 25.2,
+        functionNote: 'Rear-Right M3 corner Ground pad (LED strip triplet D1·5V·G) — safe GND return.',
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:gnd_c1'],
+        recommendedColor: 'black',
       },
     ],
   },
@@ -1640,7 +1741,7 @@ export function getPadFunctionNote(
 export const INTERNAL_BOARD_BRIDGES: ReadonlyArray<[string, string]> = [
   ['esc:bat_pos', 'esc:vbat_out'],
   ['esc:bat_neg', 'esc:gnd_out'],
-  // Shared FC Ground copper plane (all G/GND pads across top, bottom, UARTs, CAM, VTX, ESC header)
+  // Shared FC Ground copper plane (all G/GND pads across top, bottom, corners, UARTs, CAM, VTX, ESC header)
   ['fc:gnd', 'fc:gnd_u1'],
   ['fc:gnd', 'fc:gnd_u2'],
   ['fc:gnd', 'fc:gnd_cam'],
@@ -1648,12 +1749,20 @@ export const INTERNAL_BOARD_BRIDGES: ReadonlyArray<[string, string]> = [
   ['fc:gnd', 'fc:gnd_top'],
   ['fc:gnd', 'fc:gnd_bot1'],
   ['fc:gnd', 'fc:gnd_bot2'],
-  // Shared FC regulated 5V / 4V5 BEC rail (any 5V/4V5 pad safely powers ELRS, GPS, Camera, Servo)
+  ['fc:gnd', 'fc:gnd_c1'],
+  ['fc:gnd', 'fc:gnd_c2'],
+  ['fc:gnd', 'fc:gnd_c3'],
+  ['fc:gnd', 'fc:gnd_c4'],
+  // Shared FC regulated 5V / 4V5 BEC rail (any 5V/4V5 pad safely powers ELRS, GPS, Camera, Servo, LEDs)
   ['fc:5v_u1', 'fc:5v_u2'],
   ['fc:5v_u1', 'fc:5v_cam'],
   ['fc:5v_u1', 'fc:5v_bot1'],
   ['fc:5v_u1', 'fc:5v_bot2'],
   ['fc:5v_u1', 'fc:5v_bot3'],
+  ['fc:5v_u1', 'fc:5v_c1'],
+  ['fc:5v_u1', 'fc:5v_c2'],
+  ['fc:5v_u1', 'fc:5v_c3'],
+  ['fc:5v_u1', 'fc:5v_c4'],
   // Shared FC VBAT bus (rear V pad & bottom-inner BAT pad)
   ['fc:vbat', 'fc:bat_bot'],
   // Shared FC ESC Telemetry / UART5 RX trace (rear T, top-inner TEL, top-outer R5)

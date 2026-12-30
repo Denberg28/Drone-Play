@@ -90,32 +90,95 @@ body {
   background: var(--surface-ribbon);
   border-bottom: 1px solid var(--excel-green-dark);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 5px;
   pointer-events: auto;
 }
 
-.hud-top-left,
-.hud-top-right {
+.hud-ribbon-row {
   display: flex;
   align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pill-btn.pill-level-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.level-picker-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pill-btn.pill-board-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.ellipsis-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-icon-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 960px) {
+  .hud-top {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .hud-ribbon-row.row-primary {
+    width: auto;
+    flex: 0 1 auto;
+  }
+
+  .hud-ribbon-row.row-secondary {
+    width: auto;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+  }
+
+  .pill-level-picker {
+    flex: 0 1 260px;
+  }
+
+  .pill-board-picker {
+    flex: 0 1 220px;
+  }
 }
 
 .pill-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 4px 8px;
+  height: 30px;
+  padding: 0 9px;
   border-radius: var(--radius-flat);
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: rgba(255, 255, 255, 0.12);
   color: var(--text-on-green);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -147,13 +210,22 @@ body {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.32);
   color: #ffffff;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .brand-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 1px;
   background: var(--excel-green);
+  flex-shrink: 0;
+}
+
+.chevron {
+  font-size: 10px;
+  opacity: 0.8;
+  flex-shrink: 0;
 }
 
 .coin-glyph {
@@ -163,18 +235,24 @@ body {
 
 .rank-tag {
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 500;
   color: #d9f2e3;
   padding-left: 6px;
   border-left: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .status-chip {
-  padding: 4px 7px;
+  height: 30px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   border-radius: var(--radius-flat);
   background: #185c37;
   border: 1px solid rgba(255, 255, 255, 0.25);
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11.5px;
   font-weight: 700;
   color: #ffffff;
@@ -182,6 +260,9 @@ body {
 
 .segmented-group {
   display: inline-flex;
+  align-items: stretch;
+  height: 30px;
+  flex-shrink: 0;
   border-radius: var(--radius-flat);
   background: #ffffff;
   border: 1px solid var(--excel-border);
@@ -189,7 +270,7 @@ body {
 }
 
 .hud-top .segmented-group {
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: rgba(255, 255, 255, 0.32);
   background: rgba(0, 0, 0, 0.14);
 }
 
@@ -200,7 +281,10 @@ body {
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 600;
-  padding: 5px 9px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
@@ -210,7 +294,7 @@ body {
 
 .hud-top .seg-btn {
   color: #e6f4ec;
-  border-right-color: rgba(255, 255, 255, 0.2);
+  border-right-color: rgba(255, 255, 255, 0.22);
 }
 
 .seg-btn.active {
@@ -226,8 +310,8 @@ body {
 }
 
 .icon-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-flat);
   border: 1px solid rgba(255, 255, 255, 0.3);
   background: rgba(255, 255, 255, 0.12);
@@ -236,14 +320,19 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 .icon-btn.compact {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-color: var(--excel-border);
-  background: var(--surface-bar);
+  background: var(--surface-cell);
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 700;
@@ -553,17 +642,18 @@ body {
 /* UI — Active Tap-to-Route Waypoint Strip */
 .route-bar {
   position: absolute;
-  bottom: 104px;
+  bottom: 132px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 26;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
+  padding: 6px 10px;
   border-radius: var(--radius-flat);
   background: var(--accent-info-soft);
   border: 1px solid var(--accent-info);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
   color: #0c4a6e;
   font-size: 11.5px;
   font-weight: 600;
@@ -572,21 +662,22 @@ body {
 
 .route-bar-actions {
   display: flex;
-  gap: 4px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 /* UI — Flat Status Toast */
 .bench-toast {
   position: absolute;
-  bottom: 146px;
+  bottom: 172px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 25;
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-radius: var(--radius-flat);
   background: #1f2328;
   border: 1px solid #000000;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
@@ -597,7 +688,7 @@ body {
   pointer-events: none;
 }
 
-/* UI — Bottom Flat Excel Worksheet-Tab & Action Bar */
+/* UI — Bottom Flat Excel Worksheet-Tab & Action Bar (3 Symmetrical Strips) */
 .hud-bottom {
   position: absolute;
   bottom: 0;
@@ -616,23 +707,40 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .dock-tools {
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--excel-grid);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.dock-swatches {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--excel-border);
+  background: var(--surface-cell-alt);
+  justify-content: flex-start;
+}
+
+.dock-micro-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  min-width: 34px;
 }
 
 .color-swatches {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
 }
 
 .swatch-btn {
-  width: 22px;
+  width: 100%;
   height: 22px;
   border-radius: var(--radius-flat);
   border: 1px solid #6b7280;
@@ -647,18 +755,28 @@ body {
 .utility-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .util-btn {
-  padding: 5px 9px;
+  height: 30px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--radius-flat);
   border: 1px solid var(--excel-border);
   background: var(--surface-cell);
   color: var(--text-primary);
   font-size: 11.5px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.util-btn:hover {
+  background: var(--surface-cell-alt);
 }
 
 .util-btn:active {
@@ -667,16 +785,18 @@ body {
 
 .dock-power {
   display: grid;
-  grid-template-columns: 1fr 1.25fr 1.2fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0;
 }
 
 .action-btn {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 7px 10px;
+  text-align: center;
+  min-height: 46px;
+  padding: 7px 6px;
   border: none;
   border-right: 1px solid var(--excel-border);
   background: var(--surface-cell);
@@ -697,12 +817,14 @@ body {
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .btn-main {
   font-size: 12.5px;
   font-weight: 700;
-  margin-top: 1px;
+  margin-top: 2px;
+  white-space: nowrap;
 }
 
 .btn-stopper.active {
@@ -736,27 +858,28 @@ body {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(15, 23, 42, 0.48);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 14px;
 }
 
 .modal-card {
   width: min(580px, 100%);
-  max-height: 85vh;
+  max-height: 84vh;
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-flat);
   background: var(--surface-cell);
   border: 1px solid #8c8c8c;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.25);
   overflow: hidden;
 }
 
 .compact-modal {
   width: min(420px, 100%);
-  padding: 18px;
+  padding: 20px 18px;
   align-items: center;
   text-align: center;
   gap: 10px;
@@ -766,22 +889,35 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 12px;
+  padding: 12px 14px;
   background: var(--surface-ribbon);
   color: #ffffff;
+  flex-shrink: 0;
+}
+
+.modal-head > div,
+.modal-head-text {
+  min-width: 0;
+  flex: 1;
 }
 
 .modal-head h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .modal-sub {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
   font-size: 11.5px;
+  line-height: 1.35;
   color: #d9f2e3;
+}
+
+.modal-section-gap {
+  margin-top: 8px;
 }
 
 .modal-list,
@@ -792,9 +928,11 @@ body {
 }
 
 .modal-list {
-  padding: 10px 12px;
+  padding: 12px 14px;
   overflow-y: auto;
   gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .modal-sublist {
@@ -807,10 +945,24 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 12px;
+  padding: 10px 12px;
   background: var(--surface-cell);
   border: 1px solid var(--excel-grid);
+}
+
+.level-row > div:first-child,
+.board-row > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.level-row button,
+.shop-row button,
+.board-row button {
+  min-width: 82px;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .modal-sublist .board-row {
@@ -835,7 +987,7 @@ body {
 }
 
 .level-row.locked {
-  opacity: 0.55;
+  opacity: 0.58;
 }
 
 .modal-card .pill-primary {
@@ -847,34 +999,40 @@ body {
 .row-title {
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.28;
   color: var(--text-primary);
 }
 
 .row-sub {
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--text-secondary);
   margin-top: 2px;
 }
 
 .row-meta {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10.5px;
   color: var(--excel-green-dark);
-  margin-top: 3px;
+  margin-top: 4px;
 }
 
 .shop-balance-bar {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding: 8px 14px;
+  padding: 9px 14px;
   background: var(--surface-bar);
   border-bottom: 1px solid var(--excel-border);
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .shop-swatch {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-flat);
   border: 1px solid #6b7280;
   flex-shrink: 0;
@@ -884,6 +1042,8 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  flex: 1;
 }
 
 .complete-badge {
@@ -891,7 +1051,7 @@ body {
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  padding: 3px 8px;
+  padding: 3px 9px;
   background: var(--excel-green-soft);
   border: 1px solid var(--excel-green);
   color: var(--excel-green-dark);
@@ -906,30 +1066,49 @@ body {
 .complete-summary {
   margin: 0;
   font-size: 13px;
+  line-height: 1.4;
   color: var(--text-primary);
 }
 
 .complete-rewards {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 12.5px;
   font-weight: 700;
   color: var(--excel-green-dark);
 }
 
 .complete-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+  margin-top: 6px;
 }
 
-/* UI — Flat Excel Category Filter Tabs & Difficulty Tier Badges */
+.complete-actions button {
+  width: 100%;
+  height: 34px;
+  justify-content: center;
+}
+
+/* UI — Flat Excel Category Filter Tabs & Difficulty Tier Badges (Single-Row Scrollable) */
 .filter-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 0;
+  flex-shrink: 0;
+  min-height: 36px;
   border-bottom: 1px solid var(--excel-border);
   background: var(--surface-bar);
   padding: 0 8px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.filter-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .filter-tab {
@@ -937,11 +1116,12 @@ body {
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
-  padding: 7px 9px;
+  padding: 8px 11px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .filter-tab.active {
@@ -953,12 +1133,12 @@ body {
 .tier-group-header {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-secondary);
   background: var(--surface-bar);
   border: 1px solid var(--excel-grid);
-  padding: 4px 8px;
+  padding: 5px 9px;
   margin-top: 4px;
 }
 
@@ -968,7 +1148,7 @@ body {
   font-weight: 700;
   text-transform: uppercase;
   padding: 1px 5px;
-  margin-right: 5px;
+  margin-right: 6px;
   border: 1px solid var(--excel-border);
   vertical-align: middle;
 }
@@ -1009,20 +1189,36 @@ body {
   border-color: #bfbfbf;
 }
 
-/* UI — Motor Rotation CW/CCW Strip */
+/* UI — Motor Rotation CW/CCW Strip (with Live Phase-Swap Reversal State) */
 .motor-dir-bar {
   border: 1px solid var(--excel-grid);
   background: var(--surface-cell-alt);
 }
 
 .motor-dir-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   color: var(--text-secondary);
   background: var(--surface-bar);
-  padding: 3px 7px;
+  padding: 4px 7px;
   border-bottom: 1px solid var(--excel-grid);
+}
+
+.motor-dir-note {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.motor-dir-note.is-rev {
+  color: var(--accent-amber);
+  font-weight: 800;
 }
 
 .motor-dir-grid {
@@ -1032,9 +1228,10 @@ body {
 
 .mdir-cell {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10.5px;
   font-weight: 700;
-  padding: 4px 6px;
+  padding: 5px 6px;
   border-right: 1px solid var(--excel-grid);
   border-bottom: 1px solid var(--excel-grid);
   text-align: center;
@@ -1063,6 +1260,12 @@ body {
   background: var(--excel-green-soft);
 }
 
+.mdir-cell.reversed {
+  color: #92400e;
+  background: #fef3c7;
+  box-shadow: inset 0 0 0 1.5px #d97706;
+}
+
 .mdir-cell.faulted {
   color: var(--accent-danger);
   background: var(--accent-danger-soft);
@@ -1073,7 +1276,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 7px 8px;
   background: var(--surface-cell-alt);
   border: 1px solid var(--excel-border);
 }
@@ -1082,7 +1285,7 @@ body {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 2px 6px;
   border: 1px solid var(--excel-border);
   background: var(--surface-cell);
   color: var(--text-secondary);
@@ -1095,14 +1298,14 @@ body {
 }
 
 .tx-btn-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 5px;
 }
 
 .tx-btn-row .util-btn {
-  flex: 1 1 auto;
-  padding: 4px 7px;
+  height: 28px;
+  padding: 0 8px;
   font-size: 11px;
 }
 
@@ -1113,26 +1316,35 @@ body {
 
 .ref-sheet-btn {
   width: 100%;
+  height: 34px;
   justify-content: center;
-  padding: 7px 10px;
+  padding: 0 12px;
   background: var(--excel-green);
   border-color: var(--excel-green-dark);
   color: #ffffff;
 }
 
 .ref-motor-banner {
-  padding: 6px 8px;
+  padding: 7px 9px;
   background: var(--excel-green-soft);
   border: 1px solid var(--excel-green);
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--excel-green-dark);
+}
+
+.ref-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--excel-border);
+  -webkit-overflow-scrolling: touch;
 }
 
 .ref-pinout-table {
   width: 100%;
+  min-width: 460px;
   border-collapse: collapse;
   font-size: 11px;
-  border: 1px solid var(--excel-border);
 }
 
 .ref-pinout-table th {
@@ -1140,14 +1352,26 @@ body {
   color: var(--text-primary);
   font-weight: 700;
   text-align: left;
-  padding: 5px 6px;
-  border: 1px solid var(--excel-border);
+  padding: 6px 7px;
+  border-bottom: 1px solid var(--excel-border);
+  border-right: 1px solid var(--excel-grid);
+  white-space: nowrap;
+}
+
+.ref-pinout-table th:last-child,
+.ref-pinout-table td:last-child {
+  border-right: none;
 }
 
 .ref-pinout-table td {
-  padding: 4px 6px;
-  border: 1px solid var(--excel-grid);
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--excel-grid);
+  border-right: 1px solid var(--excel-grid);
   color: var(--text-primary);
+}
+
+.ref-pinout-table tbody tr:last-child td {
+  border-bottom: none;
 }
 
 .ref-pinout-table tbody tr:nth-child(even) {
@@ -1157,6 +1381,7 @@ body {
 .ref-pad-code {
   font-family: var(--font-mono);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 /* UI — Interactive 9g PWM Servo Test Strip */
@@ -1164,7 +1389,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 6px 8px;
+  padding: 7px 8px;
   background: var(--surface-cell-alt);
   border: 1px solid var(--excel-grid);
 }
@@ -1187,6 +1412,7 @@ body {
   align-items: center;
   gap: 8px;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--text-secondary);
 }
@@ -1198,7 +1424,7 @@ body {
 }
 
 .servo-deg-val {
-  min-width: 36px;
+  min-width: 38px;
   text-align: right;
   font-weight: 700;
   color: var(--text-primary);
@@ -1212,17 +1438,25 @@ body {
 
   .mission-panel {
     width: 100%;
-    max-height: 40vh;
+    max-height: 39vh;
     border-right: none;
   }
 
   .route-bar {
-    bottom: 108px;
+    bottom: 132px;
     flex-wrap: wrap;
     justify-content: center;
   }
 
+  .bench-toast {
+    bottom: 174px;
+  }
+
   .btn-main {
-    font-size: 11.5px;
+    font-size: 12px;
+  }
+
+  .modal-card {
+    max-height: 86vh;
   }
 }

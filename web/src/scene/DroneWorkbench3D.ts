@@ -91,6 +91,7 @@ export class DroneWorkbench3D {
   private componentTargets = new Map<ComponentId, THREE.Vector3>();
   private motorRotors = new Map<ComponentId, THREE.Group>();
   private motorDirRings = new Map<ComponentId, { mesh: THREE.Mesh; dir: 'CW' | 'CCW'; state: string }>();
+  private motorLabels = new Map<ComponentId, { mesh: THREE.Mesh; text: string; color: string }>();
   private throttleSpinMultiplier = 1.0;
   private motorBellMaterials: THREE.MeshStandardMaterial[] = [];
   private standoffMaterials: THREE.MeshStandardMaterial[] = [];
@@ -161,7 +162,7 @@ export class DroneWorkbench3D {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 5.5;
-    this.controls.maxDistance = 34;
+    this.controls.maxDistance = 54;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.applyResponsiveCameraPreset('iso');
 
@@ -187,17 +188,28 @@ export class DroneWorkbench3D {
 
   private applyResponsiveCameraPreset(preset: 'iso' | 'top'): void {
     const portrait = this.isPortraitViewport();
+    const aspect = Math.max(
+      0.38,
+      this.container.clientWidth / Math.max(this.container.clientHeight, 1),
+    );
+    const halfV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+
     if (preset === 'top') {
-      this.camera.position.set(0, portrait ? 26.5 : 23.0, 0.6);
+      // Frame the entire 4-motor span (±6.8 units) cleanly on narrow portrait smartphones
+      const neededHalfWidth = 6.9;
+      const portraitTopY = Math.min(44, Math.max(28, neededHalfWidth / (halfV * aspect)));
+      this.camera.position.set(0, portrait ? portraitTopY : 23.0, 0.5);
       if (this.controls) {
-        this.controls.target.set(0, 0.2, 0.1);
+        this.controls.target.set(0, 0.2, 0.15);
         this.controls.update();
       }
       return;
     }
 
     if (portrait) {
-      this.camera.position.set(0, 22.5, 13.8);
+      const neededHalfWidth = 6.6;
+      const dist = Math.min(43, Math.max(27, neededHalfWidth / (halfV * aspect)));
+      this.camera.position.set(0, dist * 0.85, dist * 0.52);
       if (this.controls) {
         this.controls.target.set(0, 0.2, 0.3);
         this.controls.update();
@@ -590,13 +602,13 @@ export class DroneWorkbench3D {
           new THREE.BoxGeometry(0.42, 0.035, 0.42),
           new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.4 }),
         );
-        btChip.position.set(-1.26, topY + 0.018, -0.32);
+        btChip.position.set(-1.32, topY + 0.018, -0.32);
         group.add(btChip);
         const btAnt = new THREE.Mesh(
           new THREE.BoxGeometry(0.16, 0.045, 0.4),
           new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.4 }),
         );
-        btAnt.position.set(-1.98, topY + 0.022, -0.78);
+        btAnt.position.set(-2.1, topY + 0.022, -0.78);
         group.add(btAnt);
 
         // Grey "100" 5V BEC inductor + BOOT button lower-left
@@ -610,7 +622,7 @@ export class DroneWorkbench3D {
           new THREE.BoxGeometry(0.22, 0.04, 0.32),
           metalPortMat,
         );
-        bootBtn.position.set(-1.98, topY + 0.02, 0.32);
+        bootBtn.position.set(-2.1, topY + 0.02, 0.32);
         group.add(bootBtn);
 
         // Silver USB-C port on RIGHT (+X) edge
@@ -631,9 +643,9 @@ export class DroneWorkbench3D {
 
         // Low-profile status LEDs (POWER / ELRS / GPS)
         const ledDefs: Array<[string, string, number, number]> = [
-          ['fc_pwr', '#ef4444', 1.94, 0.32],
-          ['fc_elrs', '#38bdf8', 1.94, 0.54],
-          ['fc_gps', '#f59e0b', -1.98, -0.22],
+          ['fc_pwr', '#ef4444', 2.06, 0.32],
+          ['fc_elrs', '#38bdf8', 2.06, 0.54],
+          ['fc_gps', '#f59e0b', -2.1, -0.22],
         ];
         for (const [key, col, lx, lz] of ledDefs) {
           const mat = new THREE.MeshStandardMaterial({
@@ -1038,19 +1050,21 @@ export class DroneWorkbench3D {
     this.motorDirRings.set(comp.id, { mesh: dirRing, dir, state: 'idle' });
 
     const dirBadgeText = `${comp.shortName} · ${dir} ${dir === 'CW' ? '↻' : '↺'}`;
+    const labelColor = dir === 'CW' ? '#b45309' : '#0369a1';
     const motorLabel = this.createFlatSilkscreenPlane(
       dirBadgeText,
-      dir === 'CW' ? '#b45309' : '#0369a1',
-      1.85,
+      labelColor,
+      2.1,
       0.34,
     );
     motorLabel.position.set(0, -0.49, 1.15);
     group.add(motorLabel);
+    this.motorLabels.set(comp.id, { mesh: motorLabel, text: dirBadgeText, color: labelColor });
   }
 
   private createMotorDirectionTexture(
     dir: 'CW' | 'CCW',
-    state: 'idle' | 'spin' | 'fault',
+    state: 'idle' | 'spin' | 'reversed' | 'fault',
   ): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
@@ -1061,11 +1075,13 @@ export class DroneWorkbench3D {
     const strokeColor =
       state === 'fault'
         ? '#dc2626'
-        : state === 'spin'
-          ? '#16a34a'
-          : dir === 'CW'
-            ? '#d97706'
-            : '#0284c7';
+        : state === 'reversed'
+          ? '#d97706'
+          : state === 'spin'
+            ? '#16a34a'
+            : dir === 'CW'
+              ? '#b45309'
+              : '#0284c7';
 
     const cx = 256;
     const cy = 256;
@@ -1073,8 +1089,11 @@ export class DroneWorkbench3D {
 
     ctx.strokeStyle = strokeColor;
     ctx.fillStyle = strokeColor;
-    ctx.lineWidth = 18;
+    ctx.lineWidth = state === 'reversed' ? 22 : 18;
     ctx.lineCap = 'round';
+    if (state === 'reversed') {
+      ctx.setLineDash([28, 16]);
+    }
 
     // Draw two clean opposite curved directional arrows around the motor perimeter
     const arcs: Array<[number, number]> =
@@ -1095,10 +1114,11 @@ export class DroneWorkbench3D {
       ctx.stroke();
 
       // Arrowhead at endA pointing along tangent
+      ctx.setLineDash([]);
       const ax = cx + Math.cos(endA) * r;
       const ay = cy + Math.sin(endA) * r;
       const tangent = endA + (anticlockwise ? -Math.PI / 2 : Math.PI / 2);
-      const headLen = 36;
+      const headLen = 38;
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(
@@ -1111,6 +1131,9 @@ export class DroneWorkbench3D {
       );
       ctx.closePath();
       ctx.fill();
+      if (state === 'reversed') {
+        ctx.setLineDash([28, 16]);
+      }
     }
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -1234,10 +1257,23 @@ export class DroneWorkbench3D {
     }
     if (pad.componentId === 'fc') {
       if (this.hardware.fcBoardId === 'speedybee_f405_v4') {
-        if (pad.id === 'fc:led_d4') return { x: 0.28, y: 0.012, z: -0.09 };
-        if (pad.id === 'fc:led_d2') return { x: -0.28, y: 0.012, z: -0.09 };
-        if (pad.id === 'fc:led_d3') return { x: 0.28, y: 0.012, z: 0.09 };
-        if (pad.id === 'fc:led_d1') return { x: -0.28, y: 0.012, z: 0.09 };
+        // Corner LED-strip triplets (G · 5V · D1–D4) tucked cleanly around each M3 screw grommet
+        if (pad.id === 'fc:gnd_c4') return { x: 0, y: 0.012, z: 0.2 };
+        if (pad.id === 'fc:5v_c4') return { x: 0.18, y: 0.012, z: 0.16 };
+        if (pad.id === 'fc:led_d4') return { x: 0.24, y: 0.012, z: 0 };
+
+        if (pad.id === 'fc:gnd_c2') return { x: -0.22, y: 0.012, z: 0 };
+        if (pad.id === 'fc:5v_c2') return { x: -0.18, y: 0.012, z: 0.16 };
+        if (pad.id === 'fc:led_d2') return { x: 0, y: 0.012, z: 0.2 };
+
+        if (pad.id === 'fc:led_d3') return { x: 0, y: 0.012, z: -0.2 };
+        if (pad.id === 'fc:5v_c3') return { x: 0.18, y: 0.012, z: -0.16 };
+        if (pad.id === 'fc:gnd_c3') return { x: 0.22, y: 0.012, z: 0 };
+
+        if (pad.id === 'fc:led_d1') return { x: -0.24, y: 0.012, z: 0 };
+        if (pad.id === 'fc:5v_c1') return { x: -0.18, y: 0.012, z: -0.16 };
+        if (pad.id === 'fc:gnd_c1') return { x: 0, y: 0.012, z: -0.2 };
+
         if (localPos.z <= -1.2) return { x: 0, y: 0.01, z: 0.23 };
         if (localPos.z >= 1.7) return { x: 0, y: 0.01, z: -0.24 };
         return { x: 0, y: 0.01, z: -0.23 };
@@ -1278,11 +1314,10 @@ export class DroneWorkbench3D {
       pad.id === 'esc:bat_pos' ||
       pad.id === 'esc:bat_neg';
     const isEscEdgeMotor = pad.componentId === 'esc' && pad.role === 'MOTOR_PHASE_ESC';
-    const isCornerLed =
-      pad.id === 'fc:led_d1' ||
-      pad.id === 'fc:led_d2' ||
-      pad.id === 'fc:led_d3' ||
-      pad.id === 'fc:led_d4';
+    const isCornerPad =
+      pad.id.startsWith('fc:led_d') ||
+      pad.id.startsWith('fc:gnd_c') ||
+      pad.id.startsWith('fc:5v_c');
     const isDenseBottomInner =
       pad.componentId === 'fc' && Math.abs(pos.z - 0.84) < 0.05;
 
@@ -1294,8 +1329,8 @@ export class DroneWorkbench3D {
       padGeo = new THREE.BoxGeometry(0.28, 0.012, 0.22);
     } else if (pad.componentId.startsWith('motor')) {
       padGeo = new THREE.BoxGeometry(0.22, 0.014, 0.18);
-    } else if (isCornerLed) {
-      padGeo = new THREE.BoxGeometry(0.15, 0.012, 0.15);
+    } else if (isCornerPad) {
+      padGeo = new THREE.BoxGeometry(0.14, 0.012, 0.14);
     } else if (isDenseBottomInner) {
       padGeo = new THREE.BoxGeometry(0.15, 0.012, 0.2);
     } else {
@@ -1304,7 +1339,7 @@ export class DroneWorkbench3D {
     const metalMesh = new THREE.Mesh(padGeo, metalMat);
     group.add(metalMesh);
 
-    const ringRadius = isHeavyPower ? 0.25 : isCornerLed ? 0.105 : 0.12;
+    const ringRadius = isHeavyPower ? 0.25 : isCornerPad ? 0.095 : 0.12;
     const ringMat = new THREE.MeshBasicMaterial({
       color: '#217346',
       side: THREE.DoubleSide,
@@ -1323,12 +1358,14 @@ export class DroneWorkbench3D {
     ringMesh.position.y = 0.011;
     group.add(ringMesh);
 
-    // Crisp non-overlapping invisible tap targets tuned to exact 0.26–0.28 pitch rows
+    // Crisp non-overlapping invisible tap targets tuned to exact 0.26–0.28 pitch rows & corner triplets
     const hitRadius = isHeavyPower
       ? 0.34
-      : pad.componentId === 'fc' || (pad.componentId === 'esc' && !isEscEdgeMotor)
-        ? 0.125
-        : 0.2;
+      : isCornerPad
+        ? 0.115
+        : pad.componentId === 'fc' || (pad.componentId === 'esc' && !isEscEdgeMotor)
+          ? 0.125
+          : 0.2;
     const hitMesh = new THREE.Mesh(
       new THREE.SphereGeometry(hitRadius, 8, 8),
       new THREE.MeshBasicMaterial({ visible: false }),
@@ -1340,8 +1377,8 @@ export class DroneWorkbench3D {
     const labelMesh = this.createFlatSilkscreenPlane(
       label,
       this.getPadSilkscreenColor(pad),
-      isHeavyPower ? 0.62 : isCornerLed ? 0.3 : 0.38,
-      isHeavyPower ? 0.21 : isCornerLed ? 0.14 : 0.16,
+      isHeavyPower ? 0.62 : isCornerPad ? 0.3 : 0.38,
+      isHeavyPower ? 0.21 : isCornerPad ? 0.145 : 0.16,
     );
     const off = this.getPadSilkscreenOffset(pad, pos);
     labelMesh.position.set(off.x, off.y, off.z);
@@ -1682,21 +1719,52 @@ export class DroneWorkbench3D {
     setLed('vtx_tx', report.subsystems.vtxPowered);
     setLed('servo_pwr', report.subsystems.servoActive);
 
-    // Sync 3D CW/CCW motor rotation ring status colors (idle / live green spin / red fault)
+    // Sync 3D CW/CCW motor rotation ring & label (live flip + amber REV highlight when 2 phases swapped!)
     for (const ms of report.subsystems.motors) {
+      const displayDir = ms.actualDirection ?? ms.expectedDirection;
       const entry = this.motorDirRings.get(ms.componentId);
-      if (!entry) continue;
-      const nextState: 'idle' | 'spin' | 'fault' = ms.faulted
-        ? 'fault'
-        : ms.spinning
-          ? 'spin'
-          : 'idle';
-      if (entry.state !== nextState) {
-        entry.state = nextState;
-        const mat = entry.mesh.material as THREE.MeshBasicMaterial;
-        if (mat.map) mat.map.dispose();
-        mat.map = this.createMotorDirectionTexture(entry.dir, nextState);
-        mat.needsUpdate = true;
+      if (entry) {
+        const nextState: 'idle' | 'spin' | 'reversed' | 'fault' = ms.faulted
+          ? 'fault'
+          : ms.directionReversed
+            ? 'reversed'
+            : ms.spinning
+              ? 'spin'
+              : 'idle';
+        if (entry.state !== nextState || entry.dir !== displayDir) {
+          entry.state = nextState;
+          entry.dir = displayDir;
+          const mat = entry.mesh.material as THREE.MeshBasicMaterial;
+          if (mat.map) mat.map.dispose();
+          mat.map = this.createMotorDirectionTexture(displayDir, nextState);
+          mat.needsUpdate = true;
+        }
+      }
+
+      const labelEntry = this.motorLabels.get(ms.componentId);
+      if (labelEntry) {
+        const shortName = COMPONENT_BY_ID[ms.componentId]?.shortName ?? `M${ms.motorIndex}`;
+        const arrow = displayDir === 'CW' ? '↻' : '↺';
+        const nextText = ms.directionReversed
+          ? `${shortName} · ${displayDir} ${arrow} REV`
+          : `${shortName} · ${displayDir} ${arrow}`;
+        const nextColor = ms.faulted
+          ? '#dc2626'
+          : ms.directionReversed
+            ? '#d97706'
+            : ms.spinning
+              ? '#15803d'
+              : displayDir === 'CW'
+                ? '#b45309'
+                : '#0369a1';
+        if (labelEntry.text !== nextText || labelEntry.color !== nextColor) {
+          labelEntry.text = nextText;
+          labelEntry.color = nextColor;
+          const mat = labelEntry.mesh.material as THREE.MeshBasicMaterial;
+          if (mat.map) mat.map.dispose();
+          mat.map = this.createSilkscreenTexture(nextText, nextColor);
+          mat.needsUpdate = true;
+        }
       }
     }
   }
@@ -1873,7 +1941,8 @@ export class DroneWorkbench3D {
       if (!ms.spinning) continue;
       const rotor = this.motorRotors.get(ms.componentId);
       if (!rotor) continue;
-      const dir = ms.expectedDirection === 'CW' ? -1 : 1;
+      const activeDir = ms.actualDirection ?? ms.expectedDirection;
+      const dir = activeDir === 'CW' ? -1 : 1;
       rotor.rotation.y += dir * dt * 22 * this.throttleSpinMultiplier;
     }
   }

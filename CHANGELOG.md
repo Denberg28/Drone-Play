@@ -2,6 +2,20 @@
 
 All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
 
+## [0.5.1-mvp] - 2026-12-30 (Test Candidate)
+
+### Fixed & Polished — 12 Corner Screw-Hole Pads (`G · 5V · D1–D4`), Swapped-Phase Motor Reversal & UI Symmetry
+- **Photo-Accurate Corner Pad Triplets Beside All 4 M3 Screw Holes (`G`, `5V`, `D1–D4`):**
+  - Expanded the SpeedyBee F405 V4 corner layout to all **12 individual interactive corner pads** (61 interactive FC pads total) wrapping cleanly around every yellow M3 screw grommet in the exact physical PCB order: Top-Left `G · 5V · D4`, Top-Right `G · 5V · D2`, Bottom-Left `D3 · 5V · G`, and Bottom-Right `D1 · 5V · G`.
+  - Bridged all 4 corner `5V` pads onto the shared FC 5V BEC rail and all 4 corner `G` pads onto the common FC ground plane so every corner `5V`/`G` pad safely powers LEDs, Servos, or peripherals while `D1–D4` remain 800kHz WS2812B LED data pads.
+- **Real 3-Phase Brushless Motor Reversal When Wires Are Swapped:**
+  - Updated `simulateCircuit` to compute each motor's exact 3-phase permutation parity (`actualDirection` and `directionReversed`): straight (`A-B-C`) and cyclic (`B-C-A` / `C-A-B`) wiring preserves Betaflight `expectedDirection`, while swapping **any 2 of the 3 motor phase wires** physically reverses the 3D brushless rotor spin (`CW ↻` ↔ `CCW ↺`), flips the 3D curved arrow ring into a dashed amber `REV` indicator, updates the 3D motor silkscreen badge (`M4 FL · CCW ↺ REV`), and highlights the HUD Motor Rotation cell in amber `REV` (`REVERSED PHASE!`).
+- **Symmetrical Flat-Excel Buttons, Text, Popups & Portrait Framing:**
+  - Redesigned the top Excel ribbon into a strict **2-row mobile / 1-row desktop** layout (zero orphan 3rd-row icons, uniform `30px` heights, left-aligned pickers with flush-right chevrons, and `tabular-nums` counters).
+  - Redesigned the bottom thumb dock into **3 balanced strips**: `[Wire | Cut | Probe]` + `[Undo | Reset]` on Strip 1, `WIRE` + 7 full-width equal silicone swatches on Strip 2, and a strict 3-way centered `repeat(3, 1fr)` power action bar (`Continuity` | `Stopper: ON` | `POWER ON`) on Strip 3.
+  - Polished all modal dialogs (`#modal-levels`, `#modal-boards`, `#modal-shop`, `#modal-reference`, `#modal-complete`) with non-collapsing single-row horizontally scrollable filter tabs, uniform right-aligned action buttons, equal 2-column completion actions, and a horizontally scrollable pinout table wrapper.
+  - Made portrait 3D camera presets aspect-aware (`controls.maxDistance = 54`) so all 4 motors (`M1–M4`) and their `CW`/`CCW` rings frame symmetrically inside narrow `390×844` smartphones with zero side clipping.
+
 ## [0.5.0-mvp] - 2026-12-30 (Test Candidate)
 
 ### Fixed & Added — Full Pad Audit (Zero Dead Pads), RC Transmitter Exercises, CW/CCW Indicators & Master Build Reference

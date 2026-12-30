@@ -606,7 +606,7 @@ class DronePlayApp {
     this.smokeStopperEnabled = !this.smokeStopperEnabled;
     this.btnSmokeStopper.classList.toggle('active', this.smokeStopperEnabled);
     this.btnSmokeStopper.setAttribute('aria-pressed', String(this.smokeStopperEnabled));
-    this.elStopperLabel.textContent = `Smoke Stopper: ${this.smokeStopperEnabled ? 'ON' : 'OFF'}`;
+    this.elStopperLabel.textContent = `Stopper: ${this.smokeStopperEnabled ? 'ON' : 'OFF'}`;
     benchAudio.playPadSelect();
     androidBridge.hapticTick();
     if (!this.smokeStopperEnabled) {
@@ -897,15 +897,40 @@ class DronePlayApp {
     this.elTeleVolts.textContent = `${report.batteryVoltage.toFixed(1)}V`;
     this.elTeleAmps.textContent = `${report.estimatedCurrentAmps.toFixed(2)}A`;
 
-    // Motor Rotation Direction HUD Strip (CW / CCW)
+    // Motor Rotation Direction HUD Strip (CW / CCW + live REV indicator when 2 phases swapped)
     const hasMotors = this.activeLevel.visibleComponents.includes('motor1');
     this.elMotorDirBar.classList.toggle('hidden', !hasMotors);
     if (hasMotors) {
+      const motorPosShort: Record<number, string> = {
+        1: 'M1 RR',
+        2: 'M2 FR',
+        3: 'M3 RL',
+        4: 'M4 FL',
+      };
+      let anyReversed = false;
       for (const ms of report.subsystems.motors) {
         const cell = document.getElementById(`mdir-${ms.motorIndex}`);
         if (!cell) continue;
-        const baseDirClass = ms.expectedDirection === 'CW' ? 'dir-cw' : 'dir-ccw';
-        cell.className = `mdir-cell ${baseDirClass}${ms.faulted ? ' faulted' : ms.spinning ? ' spinning' : ''}`;
+        const activeDir = ms.actualDirection ?? ms.expectedDirection;
+        const arrow = activeDir === 'CW' ? '↻' : '↺';
+        if (ms.directionReversed) anyReversed = true;
+        cell.textContent = ms.directionReversed
+          ? `${motorPosShort[ms.motorIndex]} · ${activeDir} ${arrow} REV`
+          : `${motorPosShort[ms.motorIndex]} · ${activeDir} ${arrow}`;
+        const baseDirClass = activeDir === 'CW' ? 'dir-cw' : 'dir-ccw';
+        const statusClass = ms.faulted
+          ? ' faulted'
+          : ms.directionReversed
+            ? ' reversed'
+            : ms.spinning
+              ? ' spinning'
+              : '';
+        cell.className = `mdir-cell ${baseDirClass}${statusClass}`;
+      }
+      const noteEl = document.getElementById('motor-dir-note');
+      if (noteEl) {
+        noteEl.textContent = anyReversed ? 'REVERSED PHASE!' : 'Swap 2 wires to flip';
+        noteEl.classList.toggle('is-rev', anyReversed);
       }
     }
 
