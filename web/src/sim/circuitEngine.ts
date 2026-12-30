@@ -335,6 +335,28 @@ export function simulateCircuit(
 
   checkPeripheralPolarity(wires, uf, 'elrs', 'ELRS Receiver', 'elrs:5v', 'elrs:gnd', padLabel('fc:5v_u1'), pushFault);
   checkPeripheralPolarity(wires, uf, 'gps', 'M10 GPS Module', 'gps:5v', 'gps:gnd', padLabel('fc:5v_u2'), pushFault);
+  checkPeripheralPolarity(wires, uf, 'camera', 'Analog FPV Camera', 'camera:5v', 'camera:gnd', padLabel('fc:5v_cam'), pushFault);
+  checkPeripheralPolarity(wires, uf, 'servo', '9g PWM Servo', 'servo:5v', 'servo:gnd', padLabel('fc:5v_cam'), pushFault);
+
+  // VTX 9V/VBAT Reverse Polarity Check
+  const vtxSwappedPosToGnd = uf.connected('vtx:vcc', 'fc:gnd') || uf.connected('vtx:vcc', 'esc:bat_neg');
+  const vtxSwappedGndToPos =
+    uf.connected('vtx:gnd', 'fc:9v') ||
+    uf.connected('vtx:gnd', 'fc:vbat') ||
+    uf.connected('vtx:gnd', 'fc:5v_u1');
+  if ((vtxSwappedPosToGnd || vtxSwappedGndToPos) && !uf.connected('fc:9v', 'fc:gnd') && !uf.connected('fc:vbat', 'fc:gnd')) {
+    pushFault({
+      id: 'polarity:vtx',
+      code: 'REVERSE_POLARITY',
+      severity: 'critical',
+      title: 'Reverse Power Polarity on 5.8GHz VTX',
+      detail: 'VTX 9V/VCC and GND are reversed. Reversing power into a 5.8GHz VTX instantly destroys its buck regulator and RF PA.',
+      fixHint: 'Wire FC 9V (Red) → VTX 9V and FC G (Black) → VTX GND.',
+      affectedPadIds: ['vtx:vcc', 'vtx:gnd'],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['vtx:vcc', 'vtx:gnd'])),
+      affectedComponents: ['vtx'],
+    });
+  }
 
   // 3. Overvoltage Checks (16.8V VBAT OR 9V VTX BEC routed to 5V/logic pads)
   const highVoltagePads = ['battery:pos', 'esc:bat_pos', 'esc:vbat_out', 'fc:vbat'];
@@ -363,8 +385,8 @@ export function simulateCircuit(
         code: 'OVERVOLTAGE',
         severity: 'critical',
         title: `9V VTX Rail Overvoltage on ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} (${BEC_9V_VOLTS}V → ${pad.maxVoltage}V max)`,
-        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for 5V max, but it is wired to the 9V VTX BEC pad — this destroys 5V GPS & ELRS boards!`,
-        fixHint: `Move ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} off the 9V VTX pad and onto the regulated ${pad.componentId === 'gps' ? padLabel('fc:5v_u2') : padLabel('fc:5v_u1')} pad.`,
+        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for 5V max, but it is wired to the 9V VTX BEC pad — this destroys 5V Camera, Servo, GPS & ELRS boards!`,
+        fixHint: `Move ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} off the 9V VTX pad and onto a regulated 5V/4V5 pad.`,
         affectedPadIds: [pad.id, 'fc:9v'],
         affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id, 'fc:9v'])),
         affectedComponents: [pad.componentId],
@@ -412,6 +434,79 @@ export function simulateCircuit(
       affectedWireIds: findWiresTouchingPads(wires, new Set(['fc:sda', 'fc:scl', 'gps:sda', 'gps:scl'])),
       affectedComponents: ['fc', 'gps'],
     });
+  }
+
+  // 5b. Analog FPV Video OSD Routing Checks (Camera VID -> FC CAM; VTX VID -> FC VTX; VTX SA -> FC TX)
+  if (uf.connected('camera:vid', 'fc:vtx')) {
+    pushFault({
+      id: 'video:cam_to_vtx_pad',
+      code: 'VIDEO_SIGNAL_ERROR',
+      severity: 'warning',
+      title: 'Camera VID Wired to FC VTX Output Instead of CAM',
+      detail: 'Analog camera video must enter the FC OSD chip on CAM, and exit on VTX to the transmitter.',
+      fixHint: 'Move Camera VID (Yellow) to FC CAM, and connect VTX VID to FC VTX.',
+      affectedPadIds: ['camera:vid', 'fc:vtx', 'fc:cam'],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['camera:vid', 'fc:vtx'])),
+      affectedComponents: ['camera', 'fc'],
+    });
+  }
+
+  if (uf.connected('vtx:vid', 'fc:cam')) {
+    pushFault({
+      id: 'video:vtx_to_cam_pad',
+      code: 'VIDEO_SIGNAL_ERROR',
+      severity: 'warning',
+      title: 'VTX VID Wired to FC CAM Input Instead of VTX',
+      detail: 'The 5.8GHz VTX needs the Betaflight OSD output from FC VTX, not the camera input pad CAM.',
+      fixHint: 'Move VTX VID (Yellow) to FC VTX, and wire Camera VID to FC CAM.',
+      affectedPadIds: ['vtx:vid', 'fc:cam', 'fc:vtx'],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['vtx:vid', 'fc:cam'])),
+      affectedComponents: ['vtx', 'fc'],
+    });
+  }
+
+  if (uf.connected('vtx:sa', 'fc:rx1') || uf.connected('vtx:sa', 'fc:rx2')) {
+    const wrongRx = uf.connected('vtx:sa', 'fc:rx1') ? 'fc:rx1' : 'fc:rx2';
+    pushFault({
+      id: 'vtx:sa_on_rx',
+      code: 'VTX_CONTROL_ERROR',
+      severity: 'warning',
+      title: `VTX SmartAudio Wired to RX Pad (${padLabel(wrongRx)})`,
+      detail: 'IRC Tramp / SmartAudio is a single-wire half-duplex protocol driven from an FC UART TX pad (e.g. T1), never an RX pad.',
+      fixHint: `Move VTX SA (Green) to FC ${padLabel('fc:tx_vtx')} (TX pad).`,
+      affectedPadIds: ['vtx:sa', wrongRx],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['vtx:sa', wrongRx])),
+      affectedComponents: ['vtx', 'fc'],
+    });
+  }
+
+  // 5c. 9g PWM Servo Signal Routing Check (Servo PWM must connect to FC S9 output)
+  const servoPwmMembers = uf.getNetMembers('servo:pwm');
+  for (const memberId of servoPwmMembers) {
+    if (memberId === 'servo:pwm' || memberId === 'fc:s9') continue;
+    const mp = PAD_BY_ID[memberId];
+    if (
+      mp &&
+      (mp.role === 'UART_TX' ||
+        mp.role === 'UART_RX' ||
+        mp.role === 'I2C_SDA' ||
+        mp.role === 'I2C_SCL' ||
+        mp.role === 'VIDEO_CAM_IN' ||
+        mp.role === 'VIDEO_VTX_OUT' ||
+        mp.role === 'MOTOR_SIG_OUT')
+    ) {
+      pushFault({
+        id: `servo:wrong_signal_${memberId}`,
+        code: 'SIGNAL_MISMATCH',
+        severity: 'warning',
+        title: `Servo PWM Wired to Wrong Pad (${padLabel(memberId)})`,
+        detail: `A 50Hz PWM servo requires a dedicated servo timer output (${padLabel('fc:s9')}), not ${padLabel(memberId)}.`,
+        fixHint: `Connect Servo PWM (Orange) to FC ${padLabel('fc:s9')}.`,
+        affectedPadIds: ['servo:pwm', memberId],
+        affectedWireIds: findWiresTouchingPads(wires, new Set(['servo:pwm', memberId])),
+        affectedComponents: ['servo', 'fc'],
+      });
+    }
   }
 
   // 6. ESC <-> FC Motor Signal Mapping Checks (S1->M1 .. S4->M4)
@@ -602,6 +697,57 @@ export function simulateCircuit(
     });
   }
 
+  if (
+    (uf.connected('fc:5v_cam', 'camera:5v') || uf.connected('fc:cam', 'camera:vid')) &&
+    !uf.connected('fc:gnd', 'camera:gnd')
+  ) {
+    pushFault({
+      id: 'ground:camera_missing',
+      code: 'MISSING_GROUND',
+      severity: 'warning',
+      title: 'FPV Camera Missing Ground Wire',
+      detail: 'Analog camera has 5V or VID wired, but no GND reference to the FC (causes rolling video noise or no image).',
+      fixHint: 'Connect FC G → Camera GND (Black wire).',
+      affectedPadIds: ['fc:gnd_cam', 'camera:gnd'],
+      affectedWireIds: [],
+      affectedComponents: ['camera'],
+    });
+  }
+
+  if (
+    (uf.connected('fc:9v', 'vtx:vcc') || uf.connected('fc:vbat', 'vtx:vcc') || uf.connected('fc:vtx', 'vtx:vid')) &&
+    !uf.connected('fc:gnd', 'vtx:gnd')
+  ) {
+    pushFault({
+      id: 'ground:vtx_missing',
+      code: 'MISSING_GROUND',
+      severity: 'warning',
+      title: '5.8GHz VTX Missing Ground Wire',
+      detail: 'VTX has power or video wired, but no GND return path to the FC.',
+      fixHint: 'Connect FC G → VTX GND (Black wire).',
+      affectedPadIds: ['fc:gnd_vtx', 'vtx:gnd'],
+      affectedWireIds: [],
+      affectedComponents: ['vtx'],
+    });
+  }
+
+  if (
+    (uf.connected('fc:5v_cam', 'servo:5v') || uf.connected('fc:s9', 'servo:pwm')) &&
+    !uf.connected('fc:gnd', 'servo:gnd')
+  ) {
+    pushFault({
+      id: 'ground:servo_missing',
+      code: 'MISSING_GROUND',
+      severity: 'warning',
+      title: '9g Servo Missing Ground Wire',
+      detail: 'PWM servo has 5V or PWM signal wired, but no common GND with the FC.',
+      fixHint: 'Connect FC G → Servo GND (Black wire).',
+      affectedPadIds: ['fc:gnd_cam', 'servo:gnd'],
+      affectedWireIds: [],
+      affectedComponents: ['servo'],
+    });
+  }
+
   // 9. Determine Live Energized State, Smoke Stopper Protection, & Subsystem Status
   const criticalFaultTriggered = powered && hasCriticalFault;
   const smokeStopperTripped = criticalFaultTriggered && smokeStopperEnabled;
@@ -612,6 +758,7 @@ export function simulateCircuit(
   const fcPowered =
     escPowered && uf.connected('esc:vbat_out', 'fc:vbat') && uf.connected('esc:gnd_out', 'fc:gnd');
   const bec5vActive = fcPowered;
+  const bec9vActive = fcPowered;
 
   const elrsPowered =
     bec5vActive && uf.connected('fc:5v_u1', 'elrs:5v') && uf.connected('fc:gnd', 'elrs:gnd');
@@ -624,6 +771,35 @@ export function simulateCircuit(
     gpsPowered && uf.connected('fc:tx2', 'gps:rx') && uf.connected('fc:rx2', 'gps:tx');
   const compassLinked =
     gpsPowered && uf.connected('fc:sda', 'gps:sda') && uf.connected('fc:scl', 'gps:scl');
+
+  const cameraPowered =
+    bec5vActive && uf.connected('fc:5v_cam', 'camera:5v') && uf.connected('fc:gnd', 'camera:gnd');
+  const cameraVideoLinked =
+    cameraPowered &&
+    uf.connected('camera:vid', 'fc:cam') &&
+    !faults.some((f) => f.code === 'VIDEO_SIGNAL_ERROR');
+
+  const vtxPowered =
+    bec9vActive &&
+    (uf.connected('fc:9v', 'vtx:vcc') || uf.connected('fc:vbat', 'vtx:vcc')) &&
+    uf.connected('fc:gnd', 'vtx:gnd');
+  const vtxVideoLinked =
+    vtxPowered &&
+    uf.connected('vtx:vid', 'fc:vtx') &&
+    !faults.some((f) => f.code === 'VIDEO_SIGNAL_ERROR');
+  const vtxSmartAudioLinked =
+    vtxPowered &&
+    uf.connected('vtx:sa', 'fc:tx_vtx') &&
+    !faults.some((f) => f.code === 'VTX_CONTROL_ERROR');
+  const analogFpvLive = cameraVideoLinked && vtxVideoLinked;
+
+  const servoPowered =
+    bec5vActive && uf.connected('fc:5v_cam', 'servo:5v') && uf.connected('fc:gnd', 'servo:gnd');
+  const servoSignalLinked =
+    servoPowered &&
+    uf.connected('servo:pwm', 'fc:s9') &&
+    !faults.some((f) => f.affectedComponents.includes('servo'));
+  const servoActive = servoPowered && servoSignalLinked;
 
   let motorsReadyCount = 0;
   let allSignalsOk = true;
@@ -670,6 +846,9 @@ export function simulateCircuit(
       if (fcPowered) estimatedCurrentAmps += 0.22;
       if (elrsPowered) estimatedCurrentAmps += 0.08;
       if (gpsPowered) estimatedCurrentAmps += 0.09;
+      if (cameraPowered) estimatedCurrentAmps += 0.14;
+      if (vtxPowered) estimatedCurrentAmps += 0.38;
+      if (servoActive) estimatedCurrentAmps += 0.18;
       estimatedCurrentAmps += motorStatuses.filter((m) => m.spinning).length * 0.45;
     }
   }
@@ -687,6 +866,7 @@ export function simulateCircuit(
       escPowered,
       fcPowered,
       bec5vActive,
+      bec9vActive,
       escSignalsReady: allSignalsOk,
       motorsReadyCount,
       motors: motorStatuses,
@@ -695,6 +875,15 @@ export function simulateCircuit(
       gpsPowered,
       gpsUartLinked,
       compassLinked,
+      cameraPowered,
+      cameraVideoLinked,
+      vtxPowered,
+      vtxVideoLinked,
+      vtxSmartAudioLinked,
+      analogFpvLive,
+      servoPowered,
+      servoSignalLinked,
+      servoActive,
       readyForBenchHover,
     },
     damagedComponents: Array.from(damagedSet),

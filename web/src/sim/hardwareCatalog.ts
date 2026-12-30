@@ -19,6 +19,11 @@ export const BEC_9V_VOLTS = 9.0;
 export const BEC_5V_VOLTS = 5.0;
 export const LOGIC_MAX_VOLTS = 5.5;
 
+/* 3D — Authoritative 30.5×30.5mm M3 Stack Mounting Hole Offset (1 unit = 10mm)
+   Shared identically by the Carbon Frame standoffs, BLS 55A ESC, and SpeedyBee F405 V4
+   so all 4 M3 bolts pass dead-center through every yellow silicone grommet in Stack view. */
+export const STACK_HOLE_OFFSET = 1.65;
+
 export const DEFAULT_HARDWARE_SELECTION: HardwareSelection = {
   fcBoardId: 'speedybee_f405_v4',
   gpsModuleId: 'hglrc_m100',
@@ -39,29 +44,30 @@ export const WIRE_COLOR_HEX: Record<WireColor, string> = {
 export const WIRE_COLOR_LABELS: Record<WireColor, string> = {
   red: 'Red (+V)',
   black: 'Black (GND)',
-  yellow: 'Yellow (TX / Sig)',
-  green: 'Green (RX / Sig)',
+  yellow: 'Yellow (TX / Video)',
+  green: 'Green (RX / SmartAudio)',
   blue: 'Blue (SDA)',
-  white: 'White (SCL)',
-  orange: 'Orange (Phase)',
+  white: 'White (SCL / PWM)',
+  orange: 'Orange (Motor / Servo)',
 };
 
 /* Hardware — Real-world Flight Controller board profiles (Photo-Audited)
    Every edge, row, left-to-right pad sequence, and flush PCB pad height matches the
    actual SpeedyBee / Oscar Liang hardware photos verbatim:
-   - SpeedyBee F405 V4 (30.5×30.5mm, USB-C on RIGHT edge, flush ENIG rectangular pads):
-       Top outer row (10 pads):     5V · G · CAM · CC · R5 · 3V3 · [G · 4V5 · R2 · T2]
-       Top inner row (10 pads):     R3 · T3 · G · M5 · M6 · M7 · M8 · TEL · S9 · SBUS
+   - SpeedyBee F405 V4 (30.5×30.5mm M3 stack @ ±1.65, USB-C RIGHT, corner LED pads D1–D4):
+       Top outer row (10 pads):     [5V · G · CAM] · CC · R5 · 3V3 · [G · 4V5 · R2 · T2]
+       Top inner row (10 pads):     R3 · T3 · G · M5 · M6 · M7 · M8 · TEL · [S9] · SBUS
        Bottom inner row (11 pads):  [SDA · SCL] · 5V · G · LED · 5V · BAT · G · 5V · BZ+ · BZ-
-       Bottom outer row (10 pads):  [4V5 · G · T6 · R6 · 9V] · G · VTX · T1 · R1 · SBUS
+       Bottom outer row (10 pads):  [4V5 · G · T6 · R6 · 9V · G · VTX · T1] · R1 · SBUS
        Rear 8-pin ESC header:       T · C · [M4 · M3 · M2 · M1 · V · G] (matches BLS 55A 1:1)
    - SpeedyBee F405 WING APP (52×32mm tall vertical Wing FC + PDB):
        Top edge (DJI 9V + GPS):     9V · SCL · 4V5 · T3 · R3 · GND · SDA
+       Mid-left / right Analog FPV: 5V · G · CAM (left) | G · VTX · T2 (right) | S9 Servo
        Lower-left ELRS header:      T1 · R1 · 4V5 · GND
        Bottom PWM + PDB bus:        S1 · S2 · S3 · S4 (left) | BAT+ · GND (PDB right)
    - TBS Lucid H743 Wing (54×36mm):
        Top edge (GPS DMA UART2):    5V · GND · TX2 · RX2 · SDA · SCL
-       Right edge (ELRS UART6):     5V · GND · TX6 · RX6 | Left edge: 9V
+       Right edge (ELRS UART6):     5V · GND · TX6 · RX6 | Left edge: 5V · G · CAM · 9V · VTX · T1 · S9
        Bottom edge (PWM + Power):   M4 · M3 · M2 · M1 · VBAT · GND */
 export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
   speedybee_f405_v4: {
@@ -73,11 +79,11 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
     pcbSilkscreen: 'SPEEDYBEE F405 V4',
     pcbColorHex: '#181c22',
     accentColorHex: '#f59e0b',
-    size: { x: 4.8, y: 0.22, z: 4.4 },
+    size: { x: 4.4, y: 0.22, z: 4.3 },
     elrsUartLabel: 'Top-Right UART2 (G·4V5·R2·T2)',
     gpsUartLabel: 'Bottom-Left UART6 (SDA·SCL / 4V5·G·T6·R6)',
     description:
-      '30.5×30.5mm stack FC (USB-C right). Top: 5V·G·CAM·CC·R5·3V3·G·4V5·R2·T2; bottom: SDA·SCL above 4V5·G·T6·R6·9V; 8-pin ESC: T·C·M4·M3·M2·M1·V·G.',
+      '30.5×30.5mm stack FC (USB-C right, corner LED D1–D4). Top: 5V·G·CAM…G·4V5·R2·T2 + S9 servo; bottom: SDA·SCL / 4V5·G·T6·R6·9V·G·VTX·T1; 8-pin ESC: T·C·M4·M3·M2·M1·V·G.',
     padLabels: {
       'fc:m4': 'M4',
       'fc:m3': 'M3',
@@ -96,29 +102,44 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
       'fc:tx2': 'T6',
       'fc:rx2': 'R6',
       'fc:9v': '9V',
+      'fc:5v_cam': '5V',
+      'fc:gnd_cam': 'G',
+      'fc:cam': 'CAM',
+      'fc:gnd_vtx': 'G',
+      'fc:vtx': 'VTX',
+      'fc:tx_vtx': 'T1',
+      'fc:s9': 'S9',
     },
     padPositions: {
-      // Top outer row (cols 7–10 of 10-pad header: 5V G CAM CC R5 3V3 [G 4V5 R2 T2]) — flush at y = 0.116
-      'fc:gnd_u1': { x: 0.495, y: 0.116, z: -1.92 },
-      'fc:5v_u1': { x: 0.825, y: 0.116, z: -1.92 },
-      'fc:rx1': { x: 1.155, y: 0.116, z: -1.92 },
-      'fc:tx1': { x: 1.485, y: 0.116, z: -1.92 },
-      // Bottom inner row (cols 1–2 of 11-pad header: [SDA SCL] 5V G LED 5V BAT G 5V BZ+ BZ-)
-      'fc:sda': { x: -1.5, y: 0.116, z: 0.86 },
-      'fc:scl': { x: -1.2, y: 0.116, z: 0.86 },
-      // Bottom outer row (cols 1–5 of 10-pad header: [4V5 G T6 R6 9V] G VTX T1 R1 SBUS)
-      'fc:5v_u2': { x: -1.485, y: 0.116, z: 1.36 },
-      'fc:gnd_u2': { x: -1.155, y: 0.116, z: 1.36 },
-      'fc:tx2': { x: -0.825, y: 0.116, z: 1.36 },
-      'fc:rx2': { x: -0.495, y: 0.116, z: 1.36 },
-      'fc:9v': { x: -0.165, y: 0.116, z: 1.36 },
-      // Rear 8-pin ESC header (pins 3–8 of T · C · [M4 · M3 · M2 · M1 · V · G], aligned 1:1 with BLS 55A ESC)
-      'fc:m4': { x: -0.495, y: 0.116, z: 1.96 },
-      'fc:m3': { x: -0.165, y: 0.116, z: 1.96 },
-      'fc:m2': { x: 0.165, y: 0.116, z: 1.96 },
-      'fc:m1': { x: 0.495, y: 0.116, z: 1.96 },
-      'fc:vbat': { x: 0.825, y: 0.116, z: 1.96 },
-      'fc:gnd': { x: 1.155, y: 0.116, z: 1.96 },
+      // Top outer row (10 cols @ -1.26..+1.26 pitch 0.28): [5V G CAM] CC R5 3V3 [G 4V5 R2 T2]
+      'fc:5v_cam': { x: -1.26, y: 0.116, z: -1.86 },
+      'fc:gnd_cam': { x: -0.98, y: 0.116, z: -1.86 },
+      'fc:cam': { x: -0.7, y: 0.116, z: -1.86 },
+      'fc:gnd_u1': { x: 0.42, y: 0.116, z: -1.86 },
+      'fc:5v_u1': { x: 0.7, y: 0.116, z: -1.86 },
+      'fc:rx1': { x: 0.98, y: 0.116, z: -1.86 },
+      'fc:tx1': { x: 1.26, y: 0.116, z: -1.86 },
+      // Top inner row col 9 (S9 PWM Servo output)
+      'fc:s9': { x: 0.98, y: 0.116, z: -1.38 },
+      // Bottom inner row (11 cols @ -1.30..+1.30 pitch 0.26): [SDA SCL] 5V G LED 5V BAT G 5V BZ+ BZ-
+      'fc:sda': { x: -1.3, y: 0.116, z: 0.84 },
+      'fc:scl': { x: -1.04, y: 0.116, z: 0.84 },
+      // Bottom outer row (10 cols @ -1.26..+1.26 pitch 0.28): [4V5 G T6 R6 9V G VTX T1] R1 SBUS
+      'fc:5v_u2': { x: -1.26, y: 0.116, z: 1.34 },
+      'fc:gnd_u2': { x: -0.98, y: 0.116, z: 1.34 },
+      'fc:tx2': { x: -0.7, y: 0.116, z: 1.34 },
+      'fc:rx2': { x: -0.42, y: 0.116, z: 1.34 },
+      'fc:9v': { x: -0.14, y: 0.116, z: 1.34 },
+      'fc:gnd_vtx': { x: 0.14, y: 0.116, z: 1.34 },
+      'fc:vtx': { x: 0.42, y: 0.116, z: 1.34 },
+      'fc:tx_vtx': { x: 0.7, y: 0.116, z: 1.34 },
+      // Rear 8-pin ESC header (8 cols @ -0.98..+0.98 pitch 0.28): T C [M4 M3 M2 M1 V G], 1:1 with BLS 55A ESC
+      'fc:m4': { x: -0.42, y: 0.116, z: 1.92 },
+      'fc:m3': { x: -0.14, y: 0.116, z: 1.92 },
+      'fc:m2': { x: 0.14, y: 0.116, z: 1.92 },
+      'fc:m1': { x: 0.42, y: 0.116, z: 1.92 },
+      'fc:vbat': { x: 0.7, y: 0.116, z: 1.92 },
+      'fc:gnd': { x: 0.98, y: 0.116, z: 1.92 },
     },
   },
   speedybee_f405_wing_app: {
@@ -134,7 +155,7 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
     elrsUartLabel: 'Lower-Left UART1 (T1·R1·4V5·GND)',
     gpsUartLabel: 'Top Edge UART3 (SCL·4V5·T3·R3·GND·SDA)',
     description:
-      '52×32mm vertical Wing FC + PDB. Top: 9V · SCL·4V5·T3·R3·GND·SDA; lower-left ELRS: T1·R1·4V5·GND; bottom PWM S1–S4 + PDB BAT+/GND.',
+      '52×32mm vertical Wing FC + PDB. Top: 9V · SCL·4V5·T3·R3·GND·SDA; mid: CAM/VTX/S9 servo; lower-left ELRS: T1·R1·4V5·GND; bottom PWM S1–S4 + PDB BAT+/GND.',
     padLabels: {
       'fc:m1': 'S1',
       'fc:m2': 'S2',
@@ -153,9 +174,16 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
       'fc:rx2': 'R3',
       'fc:gnd_u2': 'GND',
       'fc:sda': 'SDA',
+      'fc:5v_cam': '5V',
+      'fc:gnd_cam': 'G',
+      'fc:cam': 'CAM',
+      'fc:gnd_vtx': 'G',
+      'fc:vtx': 'VTX',
+      'fc:tx_vtx': 'T2',
+      'fc:s9': 'S9',
     },
     padPositions: {
-      // Top edge — exact SpeedyBee F405 WING APP front board order: 9V | SCL · 4V5 · T3 · R3 · GND · SDA (flush at y = 0.126)
+      // Top edge — exact SpeedyBee F405 WING APP front board order: 9V | SCL · 4V5 · T3 · R3 · GND · SDA
       'fc:9v': { x: -1.66, y: 0.126, z: -1.96 },
       'fc:scl': { x: -1.1, y: 0.126, z: -1.96 },
       'fc:5v_u2': { x: -0.54, y: 0.126, z: -1.96 },
@@ -163,7 +191,16 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
       'fc:rx2': { x: 0.58, y: 0.126, z: -1.96 },
       'fc:gnd_u2': { x: 1.14, y: 0.126, z: -1.96 },
       'fc:sda': { x: 1.68, y: 0.126, z: -1.96 },
-      // Lower-left ELRS / Crossfire pin header right beside bottom-left yellow grommet: T1 · R1 · 4V5 · GND
+      // Left edge analog camera + servo outputs
+      'fc:5v_cam': { x: -1.72, y: 0.126, z: -0.78 },
+      'fc:gnd_cam': { x: -1.72, y: 0.126, z: -0.34 },
+      'fc:cam': { x: -1.72, y: 0.126, z: 0.1 },
+      'fc:s9': { x: -1.72, y: 0.126, z: 0.56 },
+      // Right edge analog VTX + SmartAudio outputs
+      'fc:gnd_vtx': { x: 1.72, y: 0.126, z: -0.56 },
+      'fc:vtx': { x: 1.72, y: 0.126, z: -0.1 },
+      'fc:tx_vtx': { x: 1.72, y: 0.126, z: 0.36 },
+      // Lower-left ELRS / Crossfire pin header: T1 · R1 · 4V5 · GND
       'fc:tx1': { x: -1.06, y: 0.126, z: 1.18 },
       'fc:rx1': { x: -0.48, y: 0.126, z: 1.18 },
       'fc:5v_u1': { x: 0.1, y: 0.126, z: 1.18 },
@@ -190,7 +227,7 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
     elrsUartLabel: 'Right Edge UART6 (5V·GND·TX6·RX6)',
     gpsUartLabel: 'Top Edge UART2 (5V·GND·TX2·RX2·SDA·SCL)',
     description:
-      'STM32H743 wing/VTOL autopilot (3–12S). UART6 (TX6/RX6) for RC/ELRS, DMA UART2 (TX2/RX2) + 5V + SDA/SCL for GPS, M1–M4 outputs, and 9V VTX BEC.',
+      'STM32H743 wing/VTOL autopilot (3–12S). UART6 for ELRS, UART2 + I2C for GPS, left-edge Analog Cam/VTX/9V/S9 servo, and bottom M1–M4 + power.',
     padLabels: {
       'fc:m4': 'M4',
       'fc:m3': 'M3',
@@ -209,6 +246,13 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
       'fc:sda': 'SDA',
       'fc:scl': 'SCL',
       'fc:9v': '9V',
+      'fc:5v_cam': '5V',
+      'fc:gnd_cam': 'G',
+      'fc:cam': 'CAM',
+      'fc:gnd_vtx': 'G',
+      'fc:vtx': 'VTX',
+      'fc:tx_vtx': 'T1',
+      'fc:s9': 'S9',
     },
     padPositions: {
       'fc:5v_u2': { x: -1.45, y: 0.126, z: -1.52 },
@@ -221,7 +265,14 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
       'fc:gnd_u1': { x: 1.95, y: 0.126, z: -0.31 },
       'fc:tx1': { x: 1.95, y: 0.126, z: 0.31 },
       'fc:rx1': { x: 1.95, y: 0.126, z: 0.92 },
-      'fc:9v': { x: -1.95, y: 0.126, z: -0.55 },
+      'fc:5v_cam': { x: -1.95, y: 0.126, z: -0.96 },
+      'fc:gnd_cam': { x: -1.95, y: 0.126, z: -0.62 },
+      'fc:cam': { x: -1.95, y: 0.126, z: -0.28 },
+      'fc:9v': { x: -1.95, y: 0.126, z: 0.06 },
+      'fc:gnd_vtx': { x: -1.95, y: 0.126, z: 0.4 },
+      'fc:vtx': { x: -1.95, y: 0.126, z: 0.74 },
+      'fc:tx_vtx': { x: -1.95, y: 0.126, z: 1.06 },
+      'fc:s9': { x: 1.25, y: 0.126, z: 0.92 },
       'fc:m4': { x: -1.45, y: 0.126, z: 1.52 },
       'fc:m3': { x: -0.87, y: 0.126, z: 1.52 },
       'fc:m2': { x: -0.29, y: 0.126, z: 1.52 },
@@ -308,7 +359,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
       'Mid-bench 55A 4-in-1 ESC: BAT- (left) & BAT+ (right) on bottom, 2 Left motors (M4/M3), 2 Right motors (M2/M1), and top 8-pin harness T·C·S4·S3·S2·S1·+·-.',
     spreadPos: { x: 0, y: 0.22, z: 2.35 },
     stackPos: { x: 0, y: 0.3, z: 0 },
-    size: { x: 4.2, y: 0.22, z: 3.8 },
+    size: { x: 4.2, y: 0.22, z: 4.1 },
     pads: [
       // Battery XT60 pads (south edge — exact SpeedyBee BLS 55A: BAT- left, BAT+ right, flush at y = 0.116)
       {
@@ -317,7 +368,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         label: 'BAT-',
         role: 'GND',
         maxVoltage: 25.2,
-        localPos: { x: -0.58, y: 0.116, z: 1.62 },
+        localPos: { x: -0.58, y: 0.116, z: 1.76 },
         recommendedColor: 'black',
       },
       {
@@ -326,10 +377,10 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         label: 'BAT+',
         role: 'VBAT_IN',
         maxVoltage: 25.2,
-        localPos: { x: 0.58, y: 0.116, z: 1.62 },
+        localPos: { x: 0.58, y: 0.116, z: 1.76 },
         recommendedColor: 'red',
       },
-      // ESC-to-FC top 8-pin JST-SH header — exact upright SpeedyBee BLS 55A order: T · C · [S4 · S3 · S2 · S1 · + · -]
+      // ESC-to-FC top 8-pin JST-SH header — aligned 1:1 (-0.98..+0.98) with SpeedyBee F405 V4!
       {
         id: 'esc:sig_m4',
         componentId: 'esc',
@@ -337,7 +388,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         role: 'MOTOR_SIG_IN',
         maxVoltage: LOGIC_MAX_VOLTS,
         motorIndex: 4,
-        localPos: { x: -0.495, y: 0.116, z: -1.68 },
+        localPos: { x: -0.42, y: 0.116, z: -1.8 },
         recommendedColor: 'white',
       },
       {
@@ -347,7 +398,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         role: 'MOTOR_SIG_IN',
         maxVoltage: LOGIC_MAX_VOLTS,
         motorIndex: 3,
-        localPos: { x: -0.165, y: 0.116, z: -1.68 },
+        localPos: { x: -0.14, y: 0.116, z: -1.8 },
         recommendedColor: 'blue',
       },
       {
@@ -357,7 +408,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         role: 'MOTOR_SIG_IN',
         maxVoltage: LOGIC_MAX_VOLTS,
         motorIndex: 2,
-        localPos: { x: 0.165, y: 0.116, z: -1.68 },
+        localPos: { x: 0.14, y: 0.116, z: -1.8 },
         recommendedColor: 'green',
       },
       {
@@ -367,7 +418,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         role: 'MOTOR_SIG_IN',
         maxVoltage: LOGIC_MAX_VOLTS,
         motorIndex: 1,
-        localPos: { x: 0.495, y: 0.116, z: -1.68 },
+        localPos: { x: 0.42, y: 0.116, z: -1.8 },
         recommendedColor: 'yellow',
       },
       {
@@ -376,7 +427,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         label: '+',
         role: 'VBAT_OUT',
         maxVoltage: 25.2,
-        localPos: { x: 0.825, y: 0.116, z: -1.68 },
+        localPos: { x: 0.7, y: 0.116, z: -1.8 },
         recommendedColor: 'red',
       },
       {
@@ -385,7 +436,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         label: '-',
         role: 'GND',
         maxVoltage: 25.2,
-        localPos: { x: 1.155, y: 0.116, z: -1.68 },
+        localPos: { x: 0.98, y: 0.116, z: -1.8 },
         recommendedColor: 'black',
       },
       // Motor 1 edge pads (Rear-Right edge: +x, +z, between center and bottom-right yellow grommet)
@@ -408,7 +459,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 1,
         phase: 'B',
-        localPos: { x: 1.94, y: 0.116, z: 0.64 },
+        localPos: { x: 1.94, y: 0.116, z: 0.68 },
         recommendedColor: 'orange',
       },
       {
@@ -419,10 +470,10 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 1,
         phase: 'C',
-        localPos: { x: 1.94, y: 0.116, z: 1.02 },
+        localPos: { x: 1.94, y: 0.116, z: 1.1 },
         recommendedColor: 'orange',
       },
-      // Motor 2 edge pads (Front-Right edge: +x, -z, between top-right yellow grommet and center)
+      // Motor 2 edge pads (Front-Right edge: +x, -z)
       {
         id: 'esc:m2_a',
         componentId: 'esc',
@@ -431,7 +482,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 2,
         phase: 'A',
-        localPos: { x: 1.94, y: 0.116, z: -0.96 },
+        localPos: { x: 1.94, y: 0.116, z: -1.1 },
         recommendedColor: 'orange',
       },
       {
@@ -442,7 +493,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 2,
         phase: 'B',
-        localPos: { x: 1.94, y: 0.116, z: -0.58 },
+        localPos: { x: 1.94, y: 0.116, z: -0.68 },
         recommendedColor: 'orange',
       },
       {
@@ -453,7 +504,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 2,
         phase: 'C',
-        localPos: { x: 1.94, y: 0.116, z: -0.2 },
+        localPos: { x: 1.94, y: 0.116, z: -0.26 },
         recommendedColor: 'orange',
       },
       // Motor 3 edge pads (Rear-Left edge: -x, +z)
@@ -476,7 +527,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 3,
         phase: 'B',
-        localPos: { x: -1.94, y: 0.116, z: 0.64 },
+        localPos: { x: -1.94, y: 0.116, z: 0.68 },
         recommendedColor: 'orange',
       },
       {
@@ -487,7 +538,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 3,
         phase: 'C',
-        localPos: { x: -1.94, y: 0.116, z: 1.02 },
+        localPos: { x: -1.94, y: 0.116, z: 1.1 },
         recommendedColor: 'orange',
       },
       // Motor 4 edge pads (Front-Left edge: -x, -z)
@@ -499,7 +550,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 4,
         phase: 'A',
-        localPos: { x: -1.94, y: 0.116, z: -0.96 },
+        localPos: { x: -1.94, y: 0.116, z: -1.1 },
         recommendedColor: 'orange',
       },
       {
@@ -510,7 +561,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 4,
         phase: 'B',
-        localPos: { x: -1.94, y: 0.116, z: -0.58 },
+        localPos: { x: -1.94, y: 0.116, z: -0.68 },
         recommendedColor: 'orange',
       },
       {
@@ -521,7 +572,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         maxVoltage: 25.2,
         motorIndex: 4,
         phase: 'C',
-        localPos: { x: -1.94, y: 0.116, z: -0.2 },
+        localPos: { x: -1.94, y: 0.116, z: -0.26 },
         recommendedColor: 'orange',
       },
     ],
@@ -534,7 +585,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
       'Top-bench Flight Controller directly above ESC. Switch between SpeedyBee F405 V4, SpeedyBee F405 WING APP, and TBS Lucid H743 Wing.',
     spreadPos: { x: 0, y: 0.22, z: -2.65 },
     stackPos: { x: 0, y: 1.45, z: 0 },
-    size: { x: 4.8, y: 0.22, z: 4.4 },
+    size: { x: 4.4, y: 0.22, z: 4.3 },
     pads: [
       {
         id: 'fc:m4',
@@ -579,7 +630,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
       {
         id: 'fc:vbat',
         componentId: 'fc',
-        label: 'BAT',
+        label: 'V',
         role: 'VBAT_IN',
         maxVoltage: 25.2,
         localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:vbat'],
@@ -588,7 +639,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
       {
         id: 'fc:gnd',
         componentId: 'fc',
-        label: 'GND',
+        label: 'G',
         role: 'GND',
         maxVoltage: 25.2,
         localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:gnd'],
@@ -701,6 +752,70 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:9v'],
         recommendedColor: 'red',
       },
+      {
+        id: 'fc:5v_cam',
+        componentId: 'fc',
+        label: '5V',
+        role: 'PWR_5V_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:5v_cam'],
+        recommendedColor: 'red',
+      },
+      {
+        id: 'fc:gnd_cam',
+        componentId: 'fc',
+        label: 'G',
+        role: 'GND',
+        maxVoltage: 25.2,
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:gnd_cam'],
+        recommendedColor: 'black',
+      },
+      {
+        id: 'fc:cam',
+        componentId: 'fc',
+        label: 'CAM',
+        role: 'VIDEO_CAM_IN',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:cam'],
+        recommendedColor: 'yellow',
+      },
+      {
+        id: 'fc:gnd_vtx',
+        componentId: 'fc',
+        label: 'G',
+        role: 'GND',
+        maxVoltage: 25.2,
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:gnd_vtx'],
+        recommendedColor: 'black',
+      },
+      {
+        id: 'fc:vtx',
+        componentId: 'fc',
+        label: 'VTX',
+        role: 'VIDEO_VTX_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:vtx'],
+        recommendedColor: 'yellow',
+      },
+      {
+        id: 'fc:tx_vtx',
+        componentId: 'fc',
+        label: 'T1',
+        role: 'UART_TX',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        uartIndex: 3,
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:tx_vtx'],
+        recommendedColor: 'green',
+      },
+      {
+        id: 'fc:s9',
+        componentId: 'fc',
+        label: 'S9',
+        role: 'SERVO_PWM_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: FC_BOARD_PROFILES.speedybee_f405_v4.padPositions['fc:s9'],
+        recommendedColor: 'orange',
+      },
     ],
   },
   {
@@ -709,7 +824,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     shortName: 'ELRS RX',
     description:
       'ExpressLRS 2.4GHz telemetry receiver. Requires regulated 4V5/5V, GND, and crossed UART (TX↔RX). Never wire to 9V or VBAT.',
-    spreadPos: { x: 5.0, y: 0.22, z: -2.65 },
+    spreadPos: { x: 4.95, y: 0.22, z: -2.05 },
     stackPos: { x: 3.5, y: 0.7, z: 2.2 },
     size: { x: 1.7, y: 0.22, z: 2.4 },
     pads: [
@@ -825,11 +940,137 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
       },
     ],
   },
+  {
+    id: 'camera',
+    name: 'Analog FPV Camera (1200TVL Micro)',
+    shortName: 'FPV CAM',
+    description:
+      'Low-latency analog FPV camera. Power from regulated 5V & GND (never 9V/VBAT!) and route VID to FC CAM pad for Betaflight OSD.',
+    spreadPos: { x: -4.95, y: 0.36, z: -4.85 },
+    stackPos: { x: 0, y: 1.75, z: -2.95 },
+    size: { x: 1.85, y: 0.68, z: 1.65 },
+    pads: [
+      {
+        id: 'camera:5v',
+        componentId: 'camera',
+        label: '5V',
+        role: 'PWR_5V_IN',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: { x: 0.68, y: 0.346, z: -0.45 },
+        recommendedColor: 'red',
+      },
+      {
+        id: 'camera:gnd',
+        componentId: 'camera',
+        label: 'GND',
+        role: 'GND',
+        maxVoltage: 25.2,
+        localPos: { x: 0.68, y: 0.346, z: 0 },
+        recommendedColor: 'black',
+      },
+      {
+        id: 'camera:vid',
+        componentId: 'camera',
+        label: 'VID',
+        role: 'VIDEO_CAM_OUT',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: { x: 0.68, y: 0.346, z: 0.45 },
+        recommendedColor: 'yellow',
+      },
+    ],
+  },
+  {
+    id: 'vtx',
+    name: '5.8GHz Analog VTX Transmitter (TX800)',
+    shortName: '5.8G VTX',
+    description:
+      '800mW 5.8GHz analog video transmitter with SmartAudio. Power from FC 9V BEC & GND, route VID to FC VTX, and SA to FC TX (T1).',
+    spreadPos: { x: 4.95, y: 0.22, z: -5.25 },
+    stackPos: { x: 0, y: 1.25, z: 3.15 },
+    size: { x: 1.9, y: 0.22, z: 2.35 },
+    pads: [
+      {
+        id: 'vtx:vcc',
+        componentId: 'vtx',
+        label: '9V',
+        role: 'PWR_9V_IN',
+        maxVoltage: 25.2,
+        localPos: { x: -0.72, y: 0.116, z: -0.78 },
+        recommendedColor: 'red',
+      },
+      {
+        id: 'vtx:gnd',
+        componentId: 'vtx',
+        label: 'GND',
+        role: 'GND',
+        maxVoltage: 25.2,
+        localPos: { x: -0.72, y: 0.116, z: -0.26 },
+        recommendedColor: 'black',
+      },
+      {
+        id: 'vtx:vid',
+        componentId: 'vtx',
+        label: 'VID',
+        role: 'VIDEO_VTX_IN',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: { x: -0.72, y: 0.116, z: 0.26 },
+        recommendedColor: 'yellow',
+      },
+      {
+        id: 'vtx:sa',
+        componentId: 'vtx',
+        label: 'SA',
+        role: 'VTX_CONTROL',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: { x: -0.72, y: 0.116, z: 0.78 },
+        recommendedColor: 'green',
+      },
+    ],
+  },
+  {
+    id: 'servo',
+    name: 'MG90S 9g PWM Micro Servo',
+    shortName: '9g SERVO',
+    description:
+      'Metal-gear 9g PWM servo for camera pan or payload drop. Wire 5V & GND to FC BEC and PWM signal to FC S9 output (never 9V or VBAT!).',
+    spreadPos: { x: -4.95, y: 0.36, z: -1.85 },
+    stackPos: { x: -3.2, y: 0.72, z: -2.05 },
+    size: { x: 1.9, y: 0.64, z: 1.45 },
+    pads: [
+      {
+        id: 'servo:gnd',
+        componentId: 'servo',
+        label: 'GND',
+        role: 'GND',
+        maxVoltage: 25.2,
+        localPos: { x: 0.68, y: 0.326, z: -0.4 },
+        recommendedColor: 'black',
+      },
+      {
+        id: 'servo:5v',
+        componentId: 'servo',
+        label: '5V',
+        role: 'PWR_5V_IN',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: { x: 0.68, y: 0.326, z: 0 },
+        recommendedColor: 'red',
+      },
+      {
+        id: 'servo:pwm',
+        componentId: 'servo',
+        label: 'PWM',
+        role: 'SERVO_PWM_IN',
+        maxVoltage: LOGIC_MAX_VOLTS,
+        localPos: { x: 0.68, y: 0.326, z: 0.4 },
+        recommendedColor: 'orange',
+      },
+    ],
+  },
   // 4× Brushless 2306 Motors flanking Mid ESC: 2 Left (M4 FL, M3 RL) & 2 Right (M2 FR, M1 RR)
   createMotorComponent('motor1', 1, 'Motor 1 (Rear-Right CW)', 'M1 RR', { x: 5.05, y: 0.65, z: 3.75 }, { x: 4.4, y: 0.72, z: 4.4 }, -1),
-  createMotorComponent('motor2', 2, 'Motor 2 (Front-Right CCW)', 'M2 FR', { x: 5.05, y: 0.65, z: 0.95 }, { x: 4.4, y: 0.72, z: -4.4 }, -1),
+  createMotorComponent('motor2', 2, 'Motor 2 (Front-Right CCW)', 'M2 FR', { x: 5.05, y: 0.65, z: 1.0 }, { x: 4.4, y: 0.72, z: -4.4 }, -1),
   createMotorComponent('motor3', 3, 'Motor 3 (Rear-Left CCW)', 'M3 RL', { x: -5.05, y: 0.65, z: 3.75 }, { x: -4.4, y: 0.72, z: 4.4 }, 1),
-  createMotorComponent('motor4', 4, 'Motor 4 (Front-Left CW)', 'M4 FL', { x: -5.05, y: 0.65, z: 0.95 }, { x: -4.4, y: 0.72, z: -4.4 }, 1),
+  createMotorComponent('motor4', 4, 'Motor 4 (Front-Left CW)', 'M4 FL', { x: -5.05, y: 0.65, z: 1.0 }, { x: -4.4, y: 0.72, z: -4.4 }, 1),
 ];
 
 function createMotorComponent(
@@ -936,11 +1177,14 @@ export function getEffectivePadLocalPos(
   return pad.localPos;
 }
 
-/* Sim — Internal PCB copper traces */
+/* Sim — Internal PCB copper traces (shared ground plane & 5V BEC rail) */
 export const INTERNAL_BOARD_BRIDGES: ReadonlyArray<[string, string]> = [
   ['esc:bat_pos', 'esc:vbat_out'],
   ['esc:bat_neg', 'esc:gnd_out'],
   ['fc:gnd', 'fc:gnd_u1'],
   ['fc:gnd', 'fc:gnd_u2'],
+  ['fc:gnd', 'fc:gnd_cam'],
+  ['fc:gnd', 'fc:gnd_vtx'],
   ['fc:5v_u1', 'fc:5v_u2'],
+  ['fc:5v_u1', 'fc:5v_cam'],
 ];

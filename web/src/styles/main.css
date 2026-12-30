@@ -922,6 +922,132 @@ body {
   margin-top: 4px;
 }
 
+/* UI — Flat Excel Category Filter Tabs & Difficulty Tier Badges */
+.filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border-bottom: 1px solid var(--excel-border);
+  background: var(--surface-bar);
+  padding: 0 8px;
+}
+
+.filter-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 7px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.filter-tab.active {
+  color: var(--excel-green);
+  border-bottom-color: var(--excel-green);
+  background: var(--surface-cell);
+}
+
+.tier-group-header {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background: var(--surface-bar);
+  border: 1px solid var(--excel-grid);
+  padding: 4px 8px;
+  margin-top: 4px;
+}
+
+.tier-badge {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  margin-right: 5px;
+  border: 1px solid var(--excel-border);
+  vertical-align: middle;
+}
+
+.tier-beginner {
+  background: #e2efda;
+  color: #185c37;
+  border-color: #a9d08e;
+}
+
+.tier-intermediate {
+  background: #ddebf7;
+  color: #1f4e78;
+  border-color: #9bc2e6;
+}
+
+.tier-advanced {
+  background: #fff2cc;
+  color: #7f6000;
+  border-color: #ffd966;
+}
+
+.tier-expert {
+  background: #fce4d6;
+  color: #833c0c;
+  border-color: #f4b084;
+}
+
+.tier-sandbox {
+  background: #ededed;
+  color: #3f3f46;
+  border-color: #bfbfbf;
+}
+
+/* UI — Interactive 9g PWM Servo Test Strip */
+.servo-control-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  background: var(--surface-cell-alt);
+  border: 1px solid var(--excel-grid);
+}
+
+.servo-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.util-btn.active-toggle {
+  background: var(--excel-green-soft);
+  border-color: var(--excel-green);
+  color: var(--excel-green-dark);
+}
+
+.servo-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.servo-slider-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--excel-green);
+  height: 18px;
+}
+
+.servo-deg-val {
+  min-width: 36px;
+  text-align: right;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 /* UI — Mobile Portrait Smartphone Tweaks */
 @media (max-width: 680px) {
   .rank-tag {

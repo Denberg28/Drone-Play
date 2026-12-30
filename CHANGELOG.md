@@ -1,6 +1,16 @@
 # Changelog
 
-All notable changes to **Drone Play** are documented in this file.
+All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
+
+## [0.4.0-mvp] - 2026-12-30 (Test Candidate)
+
+### Added — Analog FPV Camera, 5.8GHz VTX, 9g PWM Servo, Tiered Exercises & Expanded Store
+- **App Rebrand & Minimalistic Logo:** Renamed display name to **Drone Build** (preserving `com.denberg28.droneplay` for seamless Android updates) with a crisp minimalistic white-on-`#217346` geometric quadcopter/PCB adaptive launcher icon and web favicon.
+- **Fixed 30.5×30.5mm M3 Stack Hole Alignment & Corner LED Pads:** Unified Frame M3 standoffs, BLS 55A ESC grommets, and SpeedyBee F405 V4 grommets onto the exact `(±1.65, ±1.65)` bolt pattern with through-hole bores and top M3 hex locknuts. Added all 4 corner RGB LED strip pad triplets (`D4`, `D2`, `D3`, `D1`) beside every F405 V4 screw hole.
+- **Analog FPV Camera & 5.8GHz VTX Transmitter:** Added 3D **1200TVL Micro Camera** (`5V`, `GND`, `VID → FC CAM`) and **5.8GHz TX800 VTX** (`9V`, `GND`, `VID → FC VTX`, `SA → FC T1`) with full electrical validation (`VIDEO_SIGNAL_ERROR`, `VTX_CONTROL_ERROR`, 9V-to-Camera overvoltage, reverse polarity, and missing ground).
+- **9g PWM Servo Feature:** Added interactive 3D **MG90S 9g Micro Servo** (`5V`, `GND`, `PWM → FC S9`) with live animated horn sweep plus an in-HUD **Auto-Sweep / Manual `-60°..+60°` Slider** strip.
+- **12 Categorized Exercises + Full Sandbox:** Expanded campaign to 12 structured exercises organized into **Beginner** (1–3), **Intermediate** (4–6), **Advanced** (7–9), and **Expert** (10–12) difficulty tiers with Excel-style filter tabs and tier badges, plus a 12-component **Sandbox Bench**.
+- **18-Item Bench Shop (4 Categories):** Expanded store to 18 offline unlockables across **Workbench Mats** (5), **Brushless Motor Bells** (5), **M3 Stack Standoffs** (4), and **Silicone Stack Grommets** (4), all applied live in 3D.
 
 ## [0.3.1-mvp] - 2026-12-30 (Test Candidate)
 

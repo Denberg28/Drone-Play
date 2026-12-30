@@ -16,6 +16,8 @@ export interface PlayerProgress {
   ownedShopIds: string[];
   equippedMatId: string;
   equippedMotorId: string;
+  equippedStackId: string;
+  equippedGrommetId: string;
   selectedFcBoardId: FcBoardId;
   selectedGpsModuleId: GpsModuleId;
 }
@@ -29,9 +31,10 @@ export interface TechnicianRank {
 export const TECHNICIAN_RANKS: TechnicianRank[] = [
   { title: 'Bench Apprentice', minXp: 0, nextXp: 150 },
   { title: 'Solder Tech', minXp: 150, nextXp: 400 },
-  { title: 'FPV Builder', minXp: 400, nextXp: 750 },
-  { title: 'Flight Systems Tech', minXp: 750, nextXp: 1200 },
-  { title: 'Master Drone Engineer', minXp: 1200, nextXp: null },
+  { title: 'FPV Builder', minXp: 400, nextXp: 800 },
+  { title: 'Flight Systems Tech', minXp: 800, nextXp: 1400 },
+  { title: 'Senior Avionics Eng.', minXp: 1400, nextXp: 2200 },
+  { title: 'Master Drone Engineer', minXp: 2200, nextXp: null },
 ];
 
 export function createDefaultProgress(): PlayerProgress {
@@ -40,9 +43,11 @@ export function createDefaultProgress(): PlayerProgress {
     coins: 0,
     xp: 0,
     completedLevels: {},
-    ownedShopIds: ['mat_slate', 'motor_gunmetal'],
+    ownedShopIds: ['mat_slate', 'motor_gunmetal', 'stack_brass', 'grom_yellow'],
     equippedMatId: 'mat_slate',
     equippedMotorId: 'motor_gunmetal',
+    equippedStackId: 'stack_brass',
+    equippedGrommetId: 'grom_yellow',
     selectedFcBoardId: DEFAULT_HARDWARE_SELECTION.fcBoardId,
     selectedGpsModuleId: DEFAULT_HARDWARE_SELECTION.gpsModuleId,
   };
@@ -126,6 +131,8 @@ export function purchaseOrEquipShopItem(
     ownedShopIds,
     equippedMatId: item.category === 'mat' ? item.id : progress.equippedMatId,
     equippedMotorId: item.category === 'motors' ? item.id : progress.equippedMotorId,
+    equippedStackId: item.category === 'stack' ? item.id : progress.equippedStackId,
+    equippedGrommetId: item.category === 'grommets' ? item.id : progress.equippedGrommetId,
   };
 
   return {
@@ -158,8 +165,18 @@ export function loadProgress(): PlayerProgress {
       ...parsed,
       selectedFcBoardId: validFc,
       selectedGpsModuleId: validGps,
+      equippedStackId: parsed.equippedStackId ?? defaults.equippedStackId,
+      equippedGrommetId: parsed.equippedGrommetId ?? defaults.equippedGrommetId,
       ownedShopIds: Array.isArray(parsed.ownedShopIds)
-        ? Array.from(new Set(['mat_slate', 'motor_gunmetal', ...parsed.ownedShopIds]))
+        ? Array.from(
+            new Set([
+              'mat_slate',
+              'motor_gunmetal',
+              'stack_brass',
+              'grom_yellow',
+              ...parsed.ownedShopIds,
+            ]),
+          )
         : defaults.ownedShopIds,
       completedLevels: parsed.completedLevels ?? {},
     };
