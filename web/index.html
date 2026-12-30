@@ -22,85 +22,106 @@
       <!-- 3D Three.js Workbench Canvas -->
       <main id="viewport-canvas" class="viewport-canvas" aria-label="3D Drone Assembly Workbench"></main>
 
-      <!-- Top Floating Workbench Bar -->
-      <header class="hud-top">
-        <div class="hud-top-left">
-          <button id="btn-levels" class="pill-btn pill-primary" type="button" title="Select Exercise Level">
-            <span class="brand-dot" aria-hidden="true"></span>
-            <span id="hud-level-label">Lvl 1 · Power Bus</span>
-            <span class="chevron" aria-hidden="true">▾</span>
-          </button>
-          <div id="hud-progress-chip" class="status-chip" aria-live="polite">0/4</div>
-        </div>
-
-        <div class="hud-top-right">
-          <button id="btn-shop" class="pill-btn pill-coins" type="button" title="Open Bench Shop">
-            <span class="coin-glyph" aria-hidden="true">◈</span>
-            <span id="hud-coins">0</span>
-            <span id="hud-rank" class="rank-tag">Bench Apprentice</span>
-          </button>
-          <div class="segmented-group" role="group" aria-label="3D View Layout">
-            <button id="btn-view-spread" class="seg-btn active" type="button">Spread</button>
-            <button id="btn-view-stack" class="seg-btn" type="button">Stack</button>
-            <button id="btn-cam-top" class="seg-btn" type="button" title="Top-down Soldering View">Top</button>
+      <!-- Non-overlapping Top HUD Stack (Header + Compact Subbar + Collapsible Mission Drawer) -->
+      <div class="hud-overlay-top">
+        <header class="hud-top">
+          <div class="hud-top-left">
+            <button id="btn-levels" class="pill-btn pill-primary" type="button" title="Select Exercise Level">
+              <span class="brand-dot" aria-hidden="true"></span>
+              <span id="hud-level-label">Lvl 1 · Power Bus</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <div id="hud-progress-chip" class="status-chip" aria-live="polite">0/4</div>
           </div>
-          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Audio">
-            🔊
-          </button>
-        </div>
-      </header>
 
-      <!-- Collapsible Left Mission & Diagnostics Drawer -->
-      <aside id="mission-panel" class="mission-panel">
-        <div class="panel-header">
-          <div>
-            <h1 id="mission-title" class="mission-title">Power Bus &amp; Smoke Stopper</h1>
-            <p id="mission-subtitle" class="mission-subtitle">XT60 LiPo → 4-in-1 ESC → Flight Controller</p>
+          <div class="hud-top-right">
+            <button id="btn-boards" class="pill-btn pill-boards" type="button" title="Select Real FC &amp; GPS Boards">
+              <span id="hud-board-label">SB F405 V4 · HGLRC M10</span>
+              <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <button id="btn-shop" class="pill-btn pill-coins" type="button" title="Open Bench Shop">
+              <span class="coin-glyph" aria-hidden="true">◈</span>
+              <span id="hud-coins">0</span>
+              <span id="hud-rank" class="rank-tag">Bench Apprentice</span>
+            </button>
+            <div class="segmented-group" role="group" aria-label="3D View Layout">
+              <button id="btn-view-spread" class="seg-btn active" type="button">Spread</button>
+              <button id="btn-view-stack" class="seg-btn" type="button">Stack</button>
+              <button id="btn-cam-top" class="seg-btn" type="button" title="Top-down Soldering View">Top</button>
+            </div>
+            <button id="btn-beep-test" class="icon-btn" type="button" aria-label="Motor Beep Diagnostic" title="Run Motor Beep Diagnostic">
+              🔔
+            </button>
+            <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Audio">
+              🔊
+            </button>
           </div>
-          <button id="btn-toggle-panel" class="icon-btn compact" type="button" aria-label="Collapse panel">
-            −
-          </button>
-        </div>
+        </header>
 
-        <div id="mission-body" class="mission-body">
-          <!-- Telemetry & Continuity Readout -->
-          <div id="telemetry-strip" class="telemetry-strip">
-            <div class="tele-cell">
-              <span class="tele-label">PACK</span>
-              <span id="tele-volts" class="tele-value">0.0V</span>
+        <!-- Collapsible Mission & Diagnostics Panel (Auto-compact in portrait mobile) -->
+        <aside id="mission-panel" class="mission-panel">
+          <div id="panel-header-bar" class="panel-header">
+            <div class="panel-header-text">
+              <h1 id="mission-title" class="mission-title">Power Bus &amp; Smoke Stopper</h1>
+              <p id="mission-subtitle" class="mission-subtitle">XT60 LiPo → 4-in-1 ESC → Flight Controller</p>
             </div>
-            <div class="tele-cell">
-              <span class="tele-label">DRAW</span>
-              <span id="tele-amps" class="tele-value">0.00A</span>
-            </div>
-            <div class="tele-cell">
-              <span class="tele-label">BENCH</span>
-              <span id="tele-state" class="tele-value state-off">SAFE OFF</span>
+            <div class="panel-header-right">
+              <span id="compact-state-pill" class="compact-state-pill state-off">SAFE OFF</span>
+              <button id="btn-toggle-panel" class="icon-btn compact" type="button" aria-label="Toggle panel">
+                −
+              </button>
             </div>
           </div>
 
-          <div id="continuity-banner" class="continuity-banner hidden" role="status"></div>
-          <div id="probe-banner" class="probe-banner hidden" role="status"></div>
-
-          <!-- Active Fault List -->
-          <section id="fault-section" class="fault-section hidden" aria-label="Electrical Faults">
-            <div class="section-label danger">ELECTRICAL FAULTS DETECTED</div>
-            <div id="fault-list" class="fault-list"></div>
-          </section>
-
-          <!-- Level Checklist -->
-          <section class="checklist-section" aria-label="Exercise Checklist">
-            <div class="section-row">
-              <span class="section-label">EXERCISE CHECKLIST</span>
-              <button id="btn-hint" class="text-btn" type="button">Guide Hint</button>
+          <div id="mission-body" class="mission-body">
+            <!-- Telemetry & Continuity Readout -->
+            <div id="telemetry-strip" class="telemetry-strip">
+              <div class="tele-cell">
+                <span class="tele-label">PACK</span>
+                <span id="tele-volts" class="tele-value">0.0V</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-label">DRAW</span>
+                <span id="tele-amps" class="tele-value">0.00A</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-label">BENCH</span>
+                <span id="tele-state" class="tele-value state-off">SAFE OFF</span>
+              </div>
             </div>
-            <ul id="objective-list" class="objective-list"></ul>
-            <p id="hint-box" class="hint-box hidden"></p>
-          </section>
 
-          <p id="real-world-tip" class="real-world-tip"></p>
+            <div id="continuity-banner" class="continuity-banner hidden" role="status"></div>
+            <div id="probe-banner" class="probe-banner hidden" role="status"></div>
+
+            <!-- Active Fault List -->
+            <section id="fault-section" class="fault-section hidden" aria-label="Electrical Faults">
+              <div class="section-label danger">ELECTRICAL FAULTS DETECTED</div>
+              <div id="fault-list" class="fault-list"></div>
+            </section>
+
+            <!-- Level Checklist -->
+            <section class="checklist-section" aria-label="Exercise Checklist">
+              <div class="section-row">
+                <span class="section-label">EXERCISE CHECKLIST</span>
+                <button id="btn-hint" class="text-btn" type="button">Guide Hint</button>
+              </div>
+              <ul id="objective-list" class="objective-list"></ul>
+              <p id="hint-box" class="hint-box hidden"></p>
+            </section>
+
+            <p id="real-world-tip" class="real-world-tip"></p>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Tap-to-Route Waypoint Helper Bar (appears while actively routing a wire) -->
+      <div id="route-bar" class="route-bar hidden" role="status">
+        <span id="route-status-text">Tap mat to bend wire, or tap destination pad</span>
+        <div class="route-bar-actions">
+          <button id="btn-undo-bend" class="util-btn" type="button">Undo Bend</button>
+          <button id="btn-cancel-route" class="util-btn" type="button">Cancel</button>
         </div>
-      </aside>
+      </div>
 
       <!-- Live Action Toast Banner -->
       <div id="bench-toast" class="bench-toast hidden" role="status" aria-live="polite"></div>
@@ -142,6 +163,23 @@
 
       <!-- Modal Backdrop -->
       <div id="modal-backdrop" class="modal-backdrop hidden">
+        <!-- Real Hardware Board & GPS Selector Modal -->
+        <section id="modal-boards" class="modal-card hidden" role="dialog" aria-labelledby="boards-heading">
+          <div class="modal-head">
+            <div>
+              <h2 id="boards-heading">Hardware Boards &amp; GPS Modules</h2>
+              <p class="modal-sub">Switch real-world FC silkscreens, UARTs, and GPS pin orders anytime.</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="Close">✕</button>
+          </div>
+          <div class="modal-list">
+            <div class="section-label">FLIGHT CONTROLLER BOARD</div>
+            <div id="fc-board-list" class="modal-sublist"></div>
+            <div class="section-label" style="margin-top: 6px;">GPS + COMPASS MODULE (REAL PIN ORDERS)</div>
+            <div id="gps-module-list" class="modal-sublist"></div>
+          </div>
+        </section>
+
         <!-- Level Selector Modal -->
         <section id="modal-levels" class="modal-card hidden" role="dialog" aria-labelledby="levels-heading">
           <div class="modal-head">

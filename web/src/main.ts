@@ -20,20 +20,33 @@ import {
 import { getNextWireHint } from './game/wireHints';
 import { runContinuityCheck, simulateCircuit } from './sim/circuitEngine';
 import {
+  FC_BOARD_LIST,
+  FC_BOARD_PROFILES,
+  getEffectivePadLabel,
+  GPS_MODULE_LIST,
+  GPS_MODULE_PROFILES,
   PAD_BY_ID,
   WIRE_COLOR_HEX,
   WIRE_COLOR_LABELS,
 } from './sim/hardwareCatalog';
-import type { SimulationReport, Wire, WireColor } from './sim/types';
+import type {
+  FcBoardId,
+  GpsModuleId,
+  HardwareSelection,
+  SimulationReport,
+  Vec3,
+  Wire,
+  WireColor,
+} from './sim/types';
 import {
   DroneWorkbench3D,
   type BenchToolMode,
   type ViewLayout,
 } from './scene/DroneWorkbench3D';
 
-/* App — Main interactive workbench state and UI controller
-   Owns active level session, wire undo stack, power/smoke-stopper state,
-   offline progression persistence, and synchronization with DroneWorkbench3D. */
+/* App — Main interactive workbench controller
+   Owns active level session, Tap-to-Route waypoints, real FC/GPS board selection,
+   motor stator beep fault diagnostics, and offline local progression. */
 
 const WIRE_COLORS: WireColor[] = ['red', 'black', 'yellow', 'green', 'blue', 'white', 'orange'];
 
@@ -48,6 +61,7 @@ class DronePlayApp {
   private toolMode: BenchToolMode = 'wire';
   private selectedColor: WireColor = 'red';
   private activeFromPadId: string | null = null;
+  private activeWaypoints: Vec3[] = [];
   private selectedWireId: string | null = null;
 
   private powered = false;
@@ -63,12 +77,14 @@ class DronePlayApp {
 
   // Cached DOM references
   private elLevelLabel = document.getElementById('hud-level-label')!;
+  private elBoardLabel = document.getElementById('hud-board-label')!;
   private elProgressChip = document.getElementById('hud-progress-chip')!;
   private elCoins = document.getElementById('hud-coins')!;
   private elRank = document.getElementById('hud-rank')!;
   private elMissionTitle = document.getElementById('mission-title')!;
   private elMissionSubtitle = document.getElementById('mission-subtitle')!;
   private elMissionBody = document.getElementById('mission-body')!;
+  private elCompactState = document.getElementById('compact-state-pill')!;
   private elTeleVolts = document.getElementById('tele-volts')!;
   private elTeleAmps = document.getElementById('tele-amps')!;
   private elTeleState = document.getElementById('tele-state')!;
@@ -79,6 +95,8 @@ class DronePlayApp {
   private elObjectiveList = document.getElementById('objective-list')!;
   private elHintBox = document.getElementById('hint-box')!;
   private elRealWorldTip = document.getElementById('real-world-tip')!;
+  private elRouteBar = document.getElementById('route-bar')!;
+  private elRouteStatus = document.getElementById('route-status-text')!;
   private elToast = document.getElementById('bench-toast')!;
 
   private btnPower = document.getElementById('btn-power')!;
@@ -87,6 +105,7 @@ class DronePlayApp {
   private elStopperLabel = document.getElementById('stopper-label')!;
 
   private modalBackdrop = document.getElementById('modal-backdrop')!;
+  private modalBoards = document.getElementById('modal-boards')!;
   private modalLevels = document.getElementById('modal-levels')!;
   private modalShop = document.getElementById('modal-shop')!;
   private modalComplete = document.getElementById('modal-complete')!;
@@ -96,10 +115,10 @@ class DronePlayApp {
     this.workbench = new DroneWorkbench3D(viewport, {
       onPadTap: (padId) => this.handlePadTap(padId),
       onWireTap: (wireId) => this.handleWireTap(wireId),
+      onBenchWaypointTap: (point) => this.handleBenchWaypointTap(point),
       onEmptyTap: () => this.clearSelection(),
     });
 
-    // Expose lifecycle pause hook for Android Activity onPause/onResume
     window.__dronePlaySetPaused = (paused: boolean) => {
       this.workbench.setPaused(paused);
     };
@@ -107,10 +126,33 @@ class DronePlayApp {
       this.workbench.setPaused(document.hidden);
     });
 
+    // Auto-collapse mission panel on narrow portrait phones so the 3D vertical bench gets max space
+    if (window.innerWidth <= 680) {
+      this.setPanelCollapsed(true);
+    }
+
     this.buildColorSwatches();
     this.bindUiEvents();
+    this.applyHardwareSelection();
     this.applyShopCosmetics();
     this.loadLevel(LEVELS[0].id);
+  }
+
+  private getHardwareSelection(): HardwareSelection {
+    return {
+      fcBoardId: this.progress.selectedFcBoardId,
+      gpsModuleId: this.progress.selectedGpsModuleId,
+    };
+  }
+
+  private padLabel(padId: string): string {
+    return getEffectivePadLabel(padId, this.getHardwareSelection());
+  }
+
+  private setPanelCollapsed(collapsed: boolean): void {
+    this.panelCollapsed = collapsed;
+    this.elMissionBody.classList.toggle('hidden', collapsed);
+    document.getElementById('btn-toggle-panel')!.textContent = collapsed ? '+' : '−';
   }
 
   private buildColorSwatches(): void {
@@ -134,12 +176,13 @@ class DronePlayApp {
     const buttons = document.querySelectorAll<HTMLButtonElement>('#color-swatches .swatch-btn');
     buttons.forEach((b) => b.classList.toggle('active', b.dataset.color === color));
     if (this.activeFromPadId) {
-      this.workbench.setActiveFromPad(this.activeFromPadId, color);
+      this.workbench.setActiveRoute(this.activeFromPadId, this.activeWaypoints, color);
     }
   }
 
   private bindUiEvents(): void {
     document.getElementById('btn-levels')!.addEventListener('click', () => this.openLevelsModal());
+    document.getElementById('btn-boards')!.addEventListener('click', () => this.openBoardsModal());
     document.getElementById('btn-shop')!.addEventListener('click', () => this.openShopModal());
 
     document.getElementById('btn-view-spread')!.addEventListener('click', () => this.setLayout('spread'));
@@ -149,6 +192,8 @@ class DronePlayApp {
       this.showToast('Top-down soldering camera');
     });
 
+    document.getElementById('btn-beep-test')!.addEventListener('click', () => this.triggerMotorBeepDiagnostic());
+
     const btnMute = document.getElementById('btn-mute')!;
     btnMute.addEventListener('click', () => {
       const next = !benchAudio.isMuted();
@@ -156,16 +201,25 @@ class DronePlayApp {
       btnMute.textContent = next ? '🔇' : '🔊';
     });
 
-    const btnTogglePanel = document.getElementById('btn-toggle-panel')!;
-    btnTogglePanel.addEventListener('click', () => {
-      this.panelCollapsed = !this.panelCollapsed;
-      this.elMissionBody.classList.toggle('hidden', this.panelCollapsed);
-      btnTogglePanel.textContent = this.panelCollapsed ? '+' : '−';
+    document.getElementById('panel-header-bar')!.addEventListener('click', () => {
+      this.setPanelCollapsed(!this.panelCollapsed);
     });
 
     document.getElementById('tool-wire')!.addEventListener('click', () => this.setToolMode('wire'));
     document.getElementById('tool-cut')!.addEventListener('click', () => this.setToolMode('cut'));
     document.getElementById('tool-probe')!.addEventListener('click', () => this.setToolMode('probe'));
+
+    document.getElementById('btn-undo-bend')!.addEventListener('click', () => {
+      if (this.activeWaypoints.length > 0) {
+        this.activeWaypoints.pop();
+        benchAudio.playWireCut();
+        this.syncRouteOverlay();
+      }
+    });
+    document.getElementById('btn-cancel-route')!.addEventListener('click', () => {
+      this.clearSelection();
+      benchAudio.playWireCut();
+    });
 
     document.getElementById('btn-undo')!.addEventListener('click', () => this.undoWireEdit());
     document.getElementById('btn-reset-level')!.addEventListener('click', () => {
@@ -178,7 +232,6 @@ class DronePlayApp {
     this.btnSmokeStopper.addEventListener('click', () => this.toggleSmokeStopper());
     this.btnPower.addEventListener('click', () => this.togglePower());
 
-    // Modal closers
     document.querySelectorAll('.modal-close').forEach((btn) =>
       btn.addEventListener('click', () => this.closeModals()),
     );
@@ -193,6 +246,14 @@ class DronePlayApp {
     });
   }
 
+  private applyHardwareSelection(): void {
+    const hw = this.getHardwareSelection();
+    const fc = FC_BOARD_PROFILES[hw.fcBoardId];
+    const gps = GPS_MODULE_PROFILES[hw.gpsModuleId];
+    this.elBoardLabel.textContent = `${fc.shortName} · ${gps.shortName}`;
+    this.workbench.setHardwareSelection(hw);
+  }
+
   private setLayout(layout: ViewLayout): void {
     this.workbench.setLayout(layout);
     document.getElementById('btn-view-spread')!.classList.toggle('active', layout === 'spread');
@@ -203,9 +264,11 @@ class DronePlayApp {
   private setToolMode(mode: BenchToolMode): void {
     this.toolMode = mode;
     this.activeFromPadId = null;
+    this.activeWaypoints = [];
     this.selectedWireId = null;
     this.workbench.setToolMode(mode);
     this.workbench.setSelectedWire(null);
+    this.syncRouteOverlay();
     document.getElementById('tool-wire')!.classList.toggle('active', mode === 'wire');
     document.getElementById('tool-cut')!.classList.toggle('active', mode === 'cut');
     document.getElementById('tool-probe')!.classList.toggle('active', mode === 'probe');
@@ -214,7 +277,7 @@ class DronePlayApp {
     }
     this.showToast(
       mode === 'wire'
-        ? 'Wire Mode: Tap two pads to solder a silicone wire'
+        ? 'Wire Mode: Tap Pad A → optional mat bends → Pad B'
         : mode === 'cut'
           ? 'Cut Mode: Tap any wire in 3D to strip it'
           : 'Probe Mode: Tap any pad or wire to inspect voltage & role',
@@ -227,6 +290,7 @@ class DronePlayApp {
     this.undoStack = [];
     this.powered = false;
     this.activeFromPadId = null;
+    this.activeWaypoints = [];
     this.selectedWireId = null;
     this.levelCompletedShown = false;
     this.telemetry = {
@@ -240,15 +304,37 @@ class DronePlayApp {
     this.elHintBox.classList.add('hidden');
 
     this.workbench.setVisibleComponents(this.activeLevel.visibleComponents);
-    this.workbench.setActiveFromPad(null, this.selectedColor);
+    this.workbench.setActiveRoute(null, [], this.selectedColor);
     this.workbench.setHintPads([]);
     this.workbench.setSelectedWire(null);
+    this.syncRouteOverlay();
 
     this.recomputeAndRender();
   }
 
+  private syncRouteOverlay(): void {
+    this.workbench.setActiveRoute(this.activeFromPadId, this.activeWaypoints, this.selectedColor);
+    if (!this.activeFromPadId) {
+      this.elRouteBar.classList.add('hidden');
+      return;
+    }
+    const pad = PAD_BY_ID[this.activeFromPadId];
+    const lbl = `${pad?.componentId.toUpperCase() ?? ''} ${this.padLabel(this.activeFromPadId)}`;
+    const bends = this.activeWaypoints.length;
+    this.elRouteStatus.textContent =
+      bends > 0
+        ? `Routing ${lbl} (${bends} bend${bends > 1 ? 's' : ''}) — tap destination pad`
+        : `Routing ${lbl} — tap mat to bend, or tap target pad`;
+    this.elRouteBar.classList.remove('hidden');
+  }
+
   private pushUndoSnapshot(): void {
-    this.undoStack.push(this.wires.map((w) => ({ ...w })));
+    this.undoStack.push(
+      this.wires.map((w) => ({
+        ...w,
+        waypoints: w.waypoints ? w.waypoints.map((p) => ({ ...p })) : undefined,
+      })),
+    );
     if (this.undoStack.length > 30) this.undoStack.shift();
   }
 
@@ -269,33 +355,47 @@ class DronePlayApp {
 
   private clearSelection(): void {
     this.activeFromPadId = null;
+    this.activeWaypoints = [];
     this.selectedWireId = null;
-    this.workbench.setActiveFromPad(null, this.selectedColor);
     this.workbench.setSelectedWire(null);
+    this.syncRouteOverlay();
+  }
+
+  private handleBenchWaypointTap(point: Vec3): void {
+    if (!this.activeFromPadId || this.toolMode !== 'wire') return;
+    if (this.activeWaypoints.length >= 6) {
+      this.showToast('Max 6 routing bends per wire — tap destination pad');
+      return;
+    }
+    this.activeWaypoints.push(point);
+    benchAudio.playWaypointDrop();
+    androidBridge.hapticTick();
+    this.syncRouteOverlay();
   }
 
   private handlePadTap(padId: string): void {
     const pad = PAD_BY_ID[padId];
     if (!pad) return;
+    const label = this.padLabel(padId);
 
     if (this.toolMode === 'probe') {
       benchAudio.playPadSelect();
       androidBridge.hapticTick();
-      this.elProbeBanner.textContent = `PROBE · ${pad.componentId.toUpperCase()} ${pad.label} | Role: ${pad.role} | Max Safe: ${pad.maxVoltage}V`;
+      this.elProbeBanner.textContent = `PROBE · ${pad.componentId.toUpperCase()} ${label} | Role: ${pad.role} | Max Safe: ${pad.maxVoltage}V`;
       this.elProbeBanner.classList.remove('hidden');
+      this.setPanelCollapsed(false);
       return;
     }
 
     if (this.toolMode !== 'wire') return;
 
-    // Auto-select recommended silicone color on first pad tap for ergonomic speed
     if (!this.activeFromPadId) {
       this.activeFromPadId = padId;
+      this.activeWaypoints = [];
       this.selectWireColor(pad.recommendedColor);
-      this.workbench.setActiveFromPad(padId, this.selectedColor);
       benchAudio.playPadSelect();
       androidBridge.hapticTick();
-      this.showToast(`Wiring from ${pad.componentId.toUpperCase()} ${pad.label} — tap destination pad`);
+      this.syncRouteOverlay();
       return;
     }
 
@@ -304,7 +404,6 @@ class DronePlayApp {
       return;
     }
 
-    // Check duplicate wire between same pair
     const duplicate = this.wires.find(
       (w) =>
         (w.fromPadId === this.activeFromPadId && w.toPadId === padId) ||
@@ -316,27 +415,28 @@ class DronePlayApp {
       return;
     }
 
-    const fromPad = PAD_BY_ID[this.activeFromPadId];
+    const fromLabel = this.padLabel(this.activeFromPadId);
     this.pushUndoSnapshot();
     this.wires.push({
       id: `user_w_${this.wireCounter++}`,
       fromPadId: this.activeFromPadId,
       toPadId: padId,
       color: this.selectedColor,
+      waypoints: this.activeWaypoints.length > 0 ? this.activeWaypoints.map((p) => ({ ...p })) : undefined,
     });
 
-    // Adding a wire invalidates previous continuity check (real bench discipline!)
     this.telemetry.continuityChecked = false;
     this.elContinuityBanner.classList.add('hidden');
     this.elHintBox.classList.add('hidden');
     this.workbench.setHintPads([]);
 
     this.activeFromPadId = null;
-    this.workbench.setActiveFromPad(null, this.selectedColor);
+    this.activeWaypoints = [];
+    this.syncRouteOverlay();
 
     benchAudio.playSolderSnap();
     androidBridge.hapticTick();
-    this.showToast(`Soldered ${fromPad.label} ↔ ${pad.label}`);
+    this.showToast(`Soldered ${fromLabel} ↔ ${label}`);
     this.recomputeAndRender();
   }
 
@@ -346,6 +446,8 @@ class DronePlayApp {
 
     const fromPad = PAD_BY_ID[wire.fromPadId];
     const toPad = PAD_BY_ID[wire.toPadId];
+    const fromLabel = this.padLabel(wire.fromPadId);
+    const toLabel = this.padLabel(wire.toPadId);
 
     if (this.toolMode === 'cut') {
       this.pushUndoSnapshot();
@@ -356,17 +458,17 @@ class DronePlayApp {
       this.workbench.setSelectedWire(null);
       benchAudio.playWireCut();
       androidBridge.hapticTick();
-      this.showToast(`Cut wire ${fromPad?.label ?? ''} ↔ ${toPad?.label ?? ''}`);
+      this.showToast(`Cut wire ${fromLabel} ↔ ${toLabel}`);
       this.recomputeAndRender();
       return;
     }
 
-    // In Probe or Wire mode, tapping an existing wire inspects it and offers a 1-tap cut action
     this.selectedWireId = wireId;
     this.workbench.setSelectedWire(wireId);
     benchAudio.playPadSelect();
-    this.elProbeBanner.innerHTML = `<strong>WIRE INSPECT:</strong> ${fromPad?.componentId.toUpperCase()} ${fromPad?.label} ↔ ${toPad?.componentId.toUpperCase()} ${toPad?.label} (${wire.color}). <button id="btn-inline-cut" class="text-btn" type="button">Cut Wire</button>`;
+    this.elProbeBanner.innerHTML = `<strong>WIRE INSPECT:</strong> ${fromPad?.componentId.toUpperCase()} ${fromLabel} ↔ ${toPad?.componentId.toUpperCase()} ${toLabel} (${wire.color}). <button id="btn-inline-cut" class="text-btn" type="button">Cut Wire</button>`;
     this.elProbeBanner.classList.remove('hidden');
+    this.setPanelCollapsed(false);
     document.getElementById('btn-inline-cut')?.addEventListener('click', () => {
       if (!this.selectedWireId) return;
       const targetId = this.selectedWireId;
@@ -395,6 +497,7 @@ class DronePlayApp {
     this.elContinuityBanner.classList.remove('hidden', 'pass', 'fail');
     this.elContinuityBanner.classList.add(res.passed ? 'pass' : 'fail');
     this.elContinuityBanner.innerHTML = `<strong>METER: ${res.resistanceLabel}</strong><br/>${res.summary}`;
+    this.setPanelCollapsed(false);
 
     if (res.passed) {
       benchAudio.playContinuityPass();
@@ -421,36 +524,86 @@ class DronePlayApp {
     this.recomputeAndRender();
   }
 
+  /** Plays authentic brushless motor stator beep signatures tied to exact electrical faults */
+  private playMotorDiagnosticAudio(report: SimulationReport): void {
+    if (report.smokeStopperTripped) {
+      benchAudio.playSmokeStopperTrip();
+      androidBridge.hapticFault();
+      this.showToast('SMOKE STOPPER TRIPPED! Relay cut power — fix critical fault.');
+      return;
+    }
+
+    if (report.magicSmoke) {
+      benchAudio.playMagicSmokeFault();
+      androidBridge.hapticFault();
+      this.showToast('MAGIC SMOKE! Unprotected critical fault — cut power immediately!');
+      return;
+    }
+
+    if (!report.subsystems.escPowered) {
+      benchAudio.playPadSelect();
+      this.showToast('No motor beeps: ESC has no battery power yet (check LIPO+/LIPO-).');
+      return;
+    }
+
+    const hasMotorPhaseFault = report.faults.some((f) => f.code === 'MOTOR_PHASE_ERROR');
+    if (hasMotorPhaseFault) {
+      benchAudio.playMotorPhaseFaultBuzz();
+      androidBridge.hapticFault();
+      this.showToast('MOTOR STUTTER BUZZ! Check 3-phase motor wires (open or cross-bank phase).');
+      return;
+    }
+
+    if (report.faults.length > 0) {
+      benchAudio.playDshotWarningBeeps();
+      androidBridge.hapticFault();
+      this.showToast('3 ESC beeps + DShot warning tone! Inspect UART/I2C/signal fault.');
+      return;
+    }
+
+    // Real FPV ear check: ESC powered without FC power or DShot signal -> ONLY first 3 rising ESC beeps!
+    const hasMotorsLevel = this.activeLevel.visibleComponents.includes('motor1');
+    const fullFcAndSignalOk =
+      report.subsystems.fcPowered && (!hasMotorsLevel || report.subsystems.escSignalsReady);
+
+    if (fullFcAndSignalOk) {
+      benchAudio.playMotorFullStartupBeeps();
+      androidBridge.hapticSuccess();
+      this.showToast('5-Tone BLHeli Motor Beep OK! ESC power + FC signal locked.');
+    } else {
+      benchAudio.playMotorEscOnlyBeeps();
+      androidBridge.hapticTick();
+      this.showToast('3 ESC Beeps ONLY! ESC has 4S power, but FC power or S1–S4 signal is missing.');
+    }
+  }
+
+  private triggerMotorBeepDiagnostic(): void {
+    const report = simulateCircuit(this.wires, {
+      powered: this.powered,
+      smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: this.getHardwareSelection(),
+    });
+    if (!this.powered) {
+      benchAudio.playMotorBeaconChirp();
+      this.showToast('Power ON to hear live BLHeli motor startup & fault beep diagnostics!');
+      return;
+    }
+    this.playMotorDiagnosticAudio(report);
+  }
+
   private togglePower(): void {
     this.powered = !this.powered;
     const report = simulateCircuit(this.wires, {
       powered: this.powered,
       smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: this.getHardwareSelection(),
     });
 
     if (this.powered) {
-      if (report.smokeStopperTripped) {
-        this.telemetry.smokeStopperProtected = true;
-        benchAudio.playSmokeStopperTrip();
-        androidBridge.hapticFault();
-        this.showToast('SMOKE STOPPER TRIPPED! Hardware saved — fix critical fault.');
-      } else if (report.magicSmoke) {
-        this.telemetry.hadMagicSmoke = true;
-        benchAudio.playMagicSmokeFault();
-        androidBridge.hapticFault();
-        this.showToast('MAGIC SMOKE! Unprotected fault damaged electronics — cut power!');
-      } else if (report.subsystems.escPowered) {
-        benchAudio.playEscStartupChime();
-        androidBridge.hapticSuccess();
-        this.showToast(
-          report.faults.length === 0
-            ? '4S LiPo energized cleanly!'
-            : 'Powered on with non-critical wiring warnings.',
-        );
-      } else {
-        benchAudio.playPadSelect();
-        this.showToast('LiPo plugged in, but ESC is not yet wired to battery pads.');
-      }
+      if (report.smokeStopperTripped) this.telemetry.smokeStopperProtected = true;
+      if (report.magicSmoke) this.telemetry.hadMagicSmoke = true;
+      if (report.faults.length > 0) this.setPanelCollapsed(false);
+      this.playMotorDiagnosticAudio(report);
     } else {
       benchAudio.playWireCut();
       this.showToast('LiPo unplugged — bench safe.');
@@ -460,18 +613,22 @@ class DronePlayApp {
   }
 
   private triggerGuideHint(): void {
+    const hw = this.getHardwareSelection();
     const report = simulateCircuit(this.wires, {
       powered: this.powered,
       smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: hw,
     });
     const hint = getNextWireHint(
       this.activeLevel.id,
       this.wires,
       report,
       this.telemetry.continuityChecked,
+      hw,
     );
     this.elHintBox.textContent = `GUIDE: ${hint.message}`;
     this.elHintBox.classList.remove('hidden');
+    this.setPanelCollapsed(false);
     this.workbench.setHintPads(hint.padIds);
     benchAudio.playPadSelect();
   }
@@ -480,6 +637,7 @@ class DronePlayApp {
     const report = simulateCircuit(this.wires, {
       powered: this.powered,
       smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: this.getHardwareSelection(),
     });
 
     this.workbench.syncCircuitState(this.wires, report);
@@ -492,7 +650,7 @@ class DronePlayApp {
     const rank = getTechnicianRank(this.progress.xp);
 
     this.elLevelLabel.textContent = this.activeLevel.isSandbox
-      ? 'Sandbox Bench'
+      ? 'Sandbox'
       : `Lvl ${this.activeLevel.number} · ${this.activeLevel.title}`;
     this.elProgressChip.textContent = `${doneCount}/${evalRes.objectives.length}`;
     this.elCoins.textContent = String(this.progress.coins);
@@ -502,38 +660,44 @@ class DronePlayApp {
     this.elMissionSubtitle.textContent = this.activeLevel.subtitle;
     this.elRealWorldTip.textContent = `Bench Skill: ${this.activeLevel.realWorldTip}`;
 
-    // Telemetry readout
     this.elTeleVolts.textContent = `${report.batteryVoltage.toFixed(1)}V`;
     this.elTeleAmps.textContent = `${report.estimatedCurrentAmps.toFixed(2)}A`;
 
-    this.elTeleState.className = 'tele-value';
+    let stateText = 'SAFE OFF';
+    let stateClass = 'state-off';
     if (!report.powered) {
-      this.elTeleState.textContent = 'SAFE OFF';
-      this.elTeleState.classList.add('state-off');
+      stateText = 'SAFE OFF';
+      stateClass = 'state-off';
     } else if (report.smokeStopperTripped) {
-      this.elTeleState.textContent = 'TRIPPED';
-      this.elTeleState.classList.add('state-warn');
+      stateText = 'TRIPPED';
+      stateClass = 'state-warn';
     } else if (report.magicSmoke) {
-      this.elTeleState.textContent = 'SMOKE!';
-      this.elTeleState.classList.add('state-danger');
+      stateText = 'SMOKE!';
+      stateClass = 'state-danger';
     } else if (report.faults.length > 0) {
-      this.elTeleState.textContent = 'WARN';
-      this.elTeleState.classList.add('state-warn');
+      stateText = `${report.faults.length} FAULT${report.faults.length > 1 ? 'S' : ''}`;
+      stateClass = 'state-warn';
     } else if (report.subsystems.escPowered) {
-      this.elTeleState.textContent = 'LIVE OK';
-      this.elTeleState.classList.add('state-ok');
+      stateText = 'LIVE OK';
+      stateClass = 'state-ok';
     } else {
-      this.elTeleState.textContent = 'NO LOAD';
-      this.elTeleState.classList.add('state-off');
+      stateText = 'NO LOAD';
+      stateClass = 'state-off';
     }
 
-    // Power button visual state
-    this.btnPower.classList.toggle('energized', report.powered && !report.magicSmoke && !report.smokeStopperTripped);
+    this.elTeleState.className = `tele-value ${stateClass}`;
+    this.elTeleState.textContent = stateText;
+    this.elCompactState.className = `compact-state-pill ${stateClass}`;
+    this.elCompactState.textContent = stateText;
+
+    this.btnPower.classList.toggle(
+      'energized',
+      report.powered && !report.magicSmoke && !report.smokeStopperTripped,
+    );
     this.btnPower.classList.toggle('faulted', report.magicSmoke || report.smokeStopperTripped);
     this.btnPower.setAttribute('aria-pressed', String(report.powered));
     this.elPowerLabel.textContent = report.powered ? 'CUT POWER' : 'POWER ON';
 
-    // Fault cards
     if (report.faults.length > 0) {
       this.elFaultSection.classList.remove('hidden');
       this.elFaultList.innerHTML = report.faults
@@ -554,7 +718,6 @@ class DronePlayApp {
       this.elFaultList.innerHTML = '';
     }
 
-    // Objectives checklist
     this.elObjectiveList.innerHTML = evalRes.objectives
       .map(
         (obj) => `
@@ -565,8 +728,12 @@ class DronePlayApp {
       )
       .join('');
 
-    // Trigger celebration & coin award once when a campaign level is newly completed
-    if (evalRes.completed && !this.activeLevel.isSandbox && !this.levelCompletedShown && evalRes.stars > 0) {
+    if (
+      evalRes.completed &&
+      !this.activeLevel.isSandbox &&
+      !this.levelCompletedShown &&
+      evalRes.stars > 0
+    ) {
       this.levelCompletedShown = true;
       const result = recordLevelCompletion(
         this.progress,
@@ -581,7 +748,12 @@ class DronePlayApp {
 
       benchAudio.playLevelComplete();
       androidBridge.hapticSuccess();
-      this.openCompleteModal(evalRes.stars as 1 | 2 | 3, result.coinsDelta, result.xpDelta, evalRes.summary);
+      this.openCompleteModal(
+        evalRes.stars as 1 | 2 | 3,
+        result.coinsDelta,
+        result.xpDelta,
+        evalRes.summary,
+      );
     }
   }
 
@@ -589,6 +761,86 @@ class DronePlayApp {
     const mat = SHOP_ITEMS.find((i) => i.id === this.progress.equippedMatId) ?? SHOP_ITEMS[0];
     const motor = SHOP_ITEMS.find((i) => i.id === this.progress.equippedMotorId) ?? SHOP_ITEMS[3];
     this.workbench.setShopCosmetics(mat.value, motor.value);
+  }
+
+  private openBoardsModal(): void {
+    this.closeModals();
+    const fcList = document.getElementById('fc-board-list')!;
+    const gpsList = document.getElementById('gps-module-list')!;
+    fcList.innerHTML = '';
+    gpsList.innerHTML = '';
+
+    for (const fc of FC_BOARD_LIST) {
+      const selected = this.progress.selectedFcBoardId === fc.id;
+      const row = document.createElement('div');
+      row.className = `board-row${selected ? ' current' : ''}`;
+      row.innerHTML = `
+        <div>
+          <div class="row-title">${fc.name}</div>
+          <div class="row-sub">${fc.description}</div>
+          <div class="row-meta">${fc.mcu} · ELRS: ${fc.elrsUartLabel} · GPS: ${fc.gpsUartLabel}</div>
+        </div>
+      `;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = selected ? 'util-btn' : 'pill-btn pill-primary';
+      btn.disabled = selected;
+      btn.textContent = selected ? 'Active' : 'Select';
+      btn.addEventListener('click', () => {
+        this.selectFcBoard(fc.id);
+        this.openBoardsModal();
+      });
+      row.appendChild(btn);
+      fcList.appendChild(row);
+    }
+
+    for (const gps of GPS_MODULE_LIST) {
+      const selected = this.progress.selectedGpsModuleId === gps.id;
+      const pinSeq = gps.pinOrder.map((p) => PAD_BY_ID[p]?.label ?? p).join(' · ');
+      const row = document.createElement('div');
+      row.className = `board-row${selected ? ' current' : ''}`;
+      row.innerHTML = `
+        <div>
+          <div class="row-title">${gps.name}</div>
+          <div class="row-sub">${gps.description}</div>
+          <div class="row-meta">${gps.chipset} · Pins: ${pinSeq}</div>
+        </div>
+      `;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = selected ? 'util-btn' : 'pill-btn pill-primary';
+      btn.disabled = selected;
+      btn.textContent = selected ? 'Active' : 'Select';
+      btn.addEventListener('click', () => {
+        this.selectGpsModule(gps.id);
+        this.openBoardsModal();
+      });
+      row.appendChild(btn);
+      gpsList.appendChild(row);
+    }
+
+    this.modalBackdrop.classList.remove('hidden');
+    this.modalBoards.classList.remove('hidden');
+  }
+
+  private selectFcBoard(fcBoardId: FcBoardId): void {
+    this.progress = { ...this.progress, selectedFcBoardId: fcBoardId };
+    saveProgress(this.progress);
+    this.applyHardwareSelection();
+    benchAudio.playSolderSnap();
+    androidBridge.hapticTick();
+    this.showToast(`Mounted ${FC_BOARD_PROFILES[fcBoardId].name}`);
+    this.recomputeAndRender();
+  }
+
+  private selectGpsModule(gpsModuleId: GpsModuleId): void {
+    this.progress = { ...this.progress, selectedGpsModuleId: gpsModuleId };
+    saveProgress(this.progress);
+    this.applyHardwareSelection();
+    benchAudio.playSolderSnap();
+    androidBridge.hapticTick();
+    this.showToast(`Mounted ${GPS_MODULE_PROFILES[gpsModuleId].name} (pin order updated!)`);
+    this.recomputeAndRender();
   }
 
   private openLevelsModal(): void {
@@ -679,7 +931,12 @@ class DronePlayApp {
     this.modalShop.classList.remove('hidden');
   }
 
-  private openCompleteModal(stars: 1 | 2 | 3, coinsDelta: number, xpDelta: number, summary: string): void {
+  private openCompleteModal(
+    stars: 1 | 2 | 3,
+    coinsDelta: number,
+    xpDelta: number,
+    summary: string,
+  ): void {
     this.closeModals();
     document.getElementById('complete-heading')!.textContent = `Level ${this.activeLevel.number} Passed!`;
     document.getElementById('complete-stars')!.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
@@ -700,6 +957,7 @@ class DronePlayApp {
 
   private closeModals(): void {
     this.modalBackdrop.classList.add('hidden');
+    this.modalBoards.classList.add('hidden');
     this.modalLevels.classList.add('hidden');
     this.modalShop.classList.add('hidden');
     this.modalComplete.classList.add('hidden');
@@ -711,7 +969,7 @@ class DronePlayApp {
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => {
       this.elToast.classList.add('hidden');
-    }, 2800);
+    }, 3000);
   }
 }
 

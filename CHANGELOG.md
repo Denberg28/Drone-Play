@@ -2,6 +2,21 @@
 
 All notable changes to **Drone Play** are documented in this file.
 
+## [0.2.0-mvp] - 2026-12-30 (Test Candidate)
+
+### Added
+- **Vertical Spine Board Arrangement (Spread View):** Top GPS (`HGLRC M10` / `Walksnail M10`) → Top FC + East ELRS RX → Mid 4-in-1 ESC flanked by 2 Left motors (`M4 FL`, `M3 RL`) and 2 Right motors (`M2 FR`, `M1 RR`) → Bottom 4S LiPo for clean straight parallel harnesses with zero diagonal crossovers.
+- **Selectable Real-World FC & GPS Hardware (`Boards` selector, persisted offline):**
+  - Flight Controllers: **SpeedyBee F405 V4** (`T2/R2`, `T6/R6`, `4V5`, `BAT`, `9V`), **SpeedyBee F405 WING APP** (`TX1/RX1`, `TX3/RX3`, `S1–S4`, `4V5`, `9V`), and **TBS Lucid H743 Wing** (`TX6/RX6`, `TX2/RX2`, `5V`, `M1–M4`, `9V`).
+  - GPS + Compass Modules with authentic physical pin orders: **HGLRC M100-5883** (`SCL·SDA·RX·TX·5V·GND`) and **Walksnail WS-M181** (`TX·RX·GND·5V·SCL·SDA`).
+  - Real `9V` VTX BEC rail overvoltage (`9.0V → 5.5V max`) and short-to-GND fault detection.
+- **Option 1 Tap-to-Route Waypoints:** Tap Pad A, optionally tap 1–6 spots on the ESD bench mat to place grid-snapped bend waypoints (`CatmullRomCurve3`), and tap Pad B to solder custom-routed silicone wire harnesses (with `Undo Bend` and `Cancel`).
+- **Realistic Brushless Motor Stator Beep Audio (`benchAudio.ts` + `🔔` button):** Bandpass-filtered harmonic stator tones distinguishing 3-tone ESC-only boot (missing FC/signal), full 5-tone BLHeli startup chime, stuttered motor phase-fault buzz, Betaflight DShot warning tones, and Smoke Stopper vs. Magic Smoke alarms.
+
+### Fixed
+- Eliminated portrait smartphone HUD overlap by moving the top header + collapsible mission panel into a non-overlapping flex stack (auto-collapsed on narrow screens `<= 680px`).
+- Fixed 4S LiPo top-label z-fighting on mobile GPUs via raised silkscreen planes and `polygonOffset`.
+
 ## [0.1.0-mvp] - 2026-12-30 (Test Candidate / Draft PR)
 
 ### Added

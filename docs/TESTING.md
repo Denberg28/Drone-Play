@@ -15,18 +15,18 @@ cd web && npm ci && npm run typecheck && npm test && npm run build
 cd android && gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-## 2. QA Gate Status (`v0.1.0-mvp`, branch `feat/drone-play-mvp`)
+## 2. QA Gate Status (`v0.2.0-mvp`, branch `feat/boards-layout-routing`)
 
 | Gate | Check | Status | Evidence Label | Observed Result |
 | --- | --- | --- | --- | --- |
-| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 153.10 kB gzipped). |
-| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (3.6 MB, SHA-256 `c524f11209e249896d7f3d60875b8df4415e875a2f34c66fb648748b918638d0`) verified via `unzip -l` to contain `assets/www/*` and zero `INTERNET` permission. |
-| B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | 11/11 tests passed: clean full-quad hover, direct battery short (Continuity alarm + Smoke Stopper trip vs. Magic Smoke), reverse polarity, 16.8V overvoltage on 5V rail, UART TX/RX crossover error, I2C SDA/SCL swap, motor signal mismatch & cross-bank phase error, missing ground, 3-star scoring, level unlocks, and Bench Shop coin economy. |
+| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 157.60 kB gzipped). |
+| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`versionCode 2`, `0.2.0-mvp`, 3.6 MB, local SHA-256 `3fca39e2e21e43c7a4e15e6a5647561528704b9cfcb97f38633c0df4d0aa20c9`). |
+| B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | 11/11 tests passed: full-quad hover, direct short + Smoke Stopper vs. Magic Smoke, reverse polarity, 16.8V VBAT & 9V VTX BEC overvoltage/short, dynamic silkscreens for SpeedyBee F405 V4 / F405 WING APP / TBS Lucid H743 Wing, HGLRC M100 vs. Walksnail WS-M181 pin orders, UART crossover, I2C swap, motor signals/phases, missing ground, and progression/shop economy. |
 | B — Behavior | `android`: `gradle testDebugUnitTest` (`DronePlayConfigTest.kt`) | **PASS** | build verified | Verified `OfflineAssetPolicy` allows only `https://appassets.androidplatform.net/assets/*` and rejects external HTTPS, HTTP, and `file://` URLs. |
-| C — Regression | New MVP baseline (no prior release) | **N/A** | reviewed | Initial `v0.1.0-mvp` baseline; critical regression suite established in Vitest + JUnit + CI. |
-| D — Integration | Browser 3D WebGL workbench verification (`vite preview`) | **PASS** | simulator tested | Verified 3D canvas rendering, zero console/page errors, Guide Hint pad highlights, Continuity Check banner + checklist update, Level Selector, Sandbox Bench (9 components), Spread ↔ Stack morphing, and Bench Shop modal. |
-| E — Physical Device / HIL | Real Android smartphone install, touch raycasting, Airplane Mode offline test, vibration haptics, background/resume | **BLOCKED** | not tested (no physical Android handset in cloud VM) | Executable checklist below must pass on physical Android hardware before promoting beyond Test Candidate. |
-| F — Delivery | Versioned Debug APK (`0.1.0-mvp`), CI workflow, install & rollback docs | **PASS** | build verified | Draft PR + GitHub Actions CI (`drone-play-debug-apk` artifact) ready for Test Candidate review; public release requires separate approval after Gate E. |
+| C — Regression | `v0.1.0-mvp` → `v0.2.0-mvp` compatibility | **PASS** | simulator tested | Existing `localStorage` v1 progress migrates cleanly with default SpeedyBee F405 V4 + HGLRC M100; package ID `com.denberg28.droneplay` preserved (`versionCode` 1 → 2). |
+| D — Integration | Browser 3D WebGL workbench verification (`1280×712` & portrait `390×844`) | **PASS** | simulator tested | Zero console/page errors; verified Vertical Spine layout, live FC/GPS switching (`TBS H7 Wing · Walksnail M10`), zero portrait HUD overlap (`8px` clean gap), and z-fighting-free LiPo silkscreen. |
+| E — Physical Device / HIL | Real Android smartphone validation (`v0.2.0-mvp` touch routing, motor beep audio, Airplane Mode) | **PARTIAL / BLOCKED** | hardware tested (`v0.1.0-mvp` Level 1 verified by user) / `v0.2.0-mvp` pending | `v0.1.0-mvp` ran on user's Android handset (Level 1 passed, portrait HUD & LiPo flicker feedback incorporated into `v0.2.0-mvp`). Re-verify `v0.2.0-mvp` on physical handset using checklist below before stable release. |
+| F — Delivery | Versioned Debug APK (`0.2.0-mvp`), GitHub Actions release pipeline, install & rollback docs | **PASS** | build verified | Automated `.github/workflows/release.yml` builds, tests, checksums, and attaches `drone-play-v0.2.0-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
 
 ## 3. Physical Android Smartphone Validation Procedure (Gate E — Required Before Stable Release)
 

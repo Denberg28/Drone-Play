@@ -1,4 +1,4 @@
-/* Sim — Core circuit, component, wire, and diagnostic types
+/* Sim — Core circuit, component, hardware profile, wire, and diagnostic types
    Authoritative type definitions shared by the pure electrical simulator,
    level evaluator, and 3D Three.js workbench renderer. */
 
@@ -13,6 +13,48 @@ export type ComponentId =
   | 'elrs'
   | 'gps';
 
+export type FcBoardId =
+  | 'speedybee_f405_v4'
+  | 'speedybee_f405_wing_app'
+  | 'tbs_lucid_h7_wing';
+
+export type GpsModuleId = 'hglrc_m100' | 'walksnail_ws_m181';
+
+export interface HardwareSelection {
+  fcBoardId: FcBoardId;
+  gpsModuleId: GpsModuleId;
+}
+
+export interface FcBoardProfile {
+  id: FcBoardId;
+  name: string;
+  shortName: string;
+  mcu: string;
+  firmware: string;
+  pcbSilkscreen: string;
+  pcbColorHex: string;
+  accentColorHex: string;
+  size: Vec3;
+  elrsUartLabel: string;
+  gpsUartLabel: string;
+  description: string;
+  /** Real-world board silkscreen labels keyed by canonical FC pad ID */
+  padLabels: Record<string, string>;
+}
+
+export interface GpsModuleProfile {
+  id: GpsModuleId;
+  name: string;
+  shortName: string;
+  chipset: string;
+  pcbSilkscreen: string;
+  pcbColorHex: string;
+  ceramicColorHex: string;
+  description: string;
+  /** Exact left-to-right physical pin order on the real hardware connector/pads */
+  pinOrder: ReadonlyArray<'gps:scl' | 'gps:sda' | 'gps:rx' | 'gps:tx' | 'gps:5v' | 'gps:gnd'>;
+}
+
 export type PadRole =
   | 'BAT_POS'
   | 'BAT_NEG'
@@ -21,6 +63,7 @@ export type PadRole =
   | 'GND'
   | 'PWR_5V_OUT'
   | 'PWR_5V_IN'
+  | 'PWR_9V_OUT'
   | 'UART_TX'
   | 'UART_RX'
   | 'I2C_SDA'
@@ -51,11 +94,10 @@ export interface PadDef {
   label: string;
   role: PadRole;
   maxVoltage: number;
-  /** Optional channel metadata (e.g. motor index 1..4, UART index 1..2, phase A/B/C) */
   motorIndex?: 1 | 2 | 3 | 4;
   uartIndex?: 1 | 2;
   phase?: 'A' | 'B' | 'C';
-  /** Local 3D offset relative to the parent component center (in scene units, 1 unit = 10mm) */
+  /** Local 3D offset relative to the parent component center (1 unit = 10mm) */
   localPos: Vec3;
   /** Default recommended wire color when the user starts wiring from this pad */
   recommendedColor: WireColor;
@@ -66,9 +108,9 @@ export interface ComponentDef {
   name: string;
   shortName: string;
   description: string;
-  /** Center position in ergonomic Spread Bench View (easy thumb access) */
+  /** Center position in Vertical Spine Spread Bench View */
   spreadPos: Vec3;
-  /** Center position in Stacked Quadcopter View (realistic assembled 5" quad) */
+  /** Center position in Stacked 5-inch Quadcopter View */
   stackPos: Vec3;
   /** Dimensions (width x height x depth) in scene units */
   size: Vec3;
@@ -80,7 +122,8 @@ export interface Wire {
   fromPadId: string;
   toPadId: string;
   color: WireColor;
-  /** Pre-placed wires in Fault Finder levels can still be cut/replaced by the player */
+  /** Optional user-placed bench routing waypoints (in world XZ / height Y) for Tap-to-Route */
+  waypoints?: Vec3[];
   preplaced?: boolean;
 }
 
