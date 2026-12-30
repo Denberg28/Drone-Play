@@ -126,8 +126,25 @@ class BenchAudioEngine {
   }
 
   playContinuityShortBeep(): void {
-    // Classic loud 2.4kHz multimeter continuity dead-short beep
+    // Classic loud 2.4kHz UNI-T UT136B+ multimeter continuity buzzer (< 50 Ohm)
     this.playTone(2400, 0.44, 'square', 0.065, 0);
+  }
+
+  /** Authentic brief 75ms capacitor charge chirp when probing healthy ESC BAT+/BAT- */
+  playMeterCapChirp(): void {
+    this.playTone(2400, 0.075, 'square', 0.055, 0);
+  }
+
+  /** Tactile rotary range switch detent click on UNI-T UT136B+ */
+  playMeterDialClick(): void {
+    this.playTone(320, 0.025, 'triangle', 0.05, 0);
+  }
+
+  /** Overload / LIVE circuit warning when Continuity/Ohm is touched to live LiPo */
+  playMeterLiveWarning(): void {
+    this.playTone(1950, 0.1, 'square', 0.065, 0);
+    this.playTone(1500, 0.12, 'square', 0.065, 0.12);
+    this.playTone(1950, 0.12, 'square', 0.065, 0.26);
   }
 
   /** Real FPV diagnostic: First 3 rising tones ONLY = ESC powered, but no FC/DShot signal! */

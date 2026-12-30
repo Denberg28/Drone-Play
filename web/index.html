@@ -192,10 +192,89 @@
         </div>
       </div>
 
+      <!-- Interactive UNI-T UT136B+ Digital Multimeter with 3D + Red / - Black Probes -->
+      <aside id="ut136b-dock" class="ut136b-dock hidden" aria-label="UNI-T UT136B+ Digital Multimeter">
+        <div class="ut-holster">
+          <div class="ut-faceplate">
+            <div class="ut-brand-bar">
+              <div class="ut-brand-left">
+                <span class="ut-logo">UNI-T</span>
+                <span class="ut-model">UT136B+</span>
+              </div>
+              <span class="ut-cat">CAT III 600V</span>
+              <button id="btn-ut-close" class="ut-close-btn" type="button" aria-label="Close Multimeter">✕</button>
+            </div>
+
+            <!-- 4000-Count Backlit LCD Display -->
+            <div id="ut-lcd" class="ut-lcd">
+              <div class="ut-lcd-top">
+                <span id="ut-lcd-mode" class="ut-lcd-tag">🔊 CONT</span>
+                <span id="ut-lcd-hold" class="ut-lcd-hold hidden">HOLD</span>
+                <span class="ut-lcd-auto">AUTO</span>
+              </div>
+              <div class="ut-lcd-main">
+                <span id="ut-lcd-value" class="ut-lcd-value">OL</span>
+                <span id="ut-lcd-unit" class="ut-lcd-unit">Ω</span>
+              </div>
+            </div>
+
+            <!-- Real UT136B+ Function Buttons (SELECT / HOLD / BL) -->
+            <div class="ut-func-btns">
+              <button id="btn-ut-select" class="ut-key ut-key-select" type="button" title="Toggle Continuity / Ω / Diode">SELECT</button>
+              <button id="btn-ut-hold" class="ut-key ut-key-hold" type="button" title="Hold LCD Reading">HOLD</button>
+              <button id="btn-ut-bl" class="ut-key ut-key-bl" type="button" title="Toggle LCD Backlight">☀ BL</button>
+            </div>
+
+            <!-- Rotary Range Dial Switch -->
+            <div class="ut-dial-section">
+              <div class="ut-dial-label-row">
+                <button id="ut-dial-off" class="ut-dial-btn" data-dial="OFF" type="button">OFF</button>
+                <button id="ut-dial-vdc" class="ut-dial-btn" data-dial="VDC" type="button">V⎓ DC</button>
+                <button id="ut-dial-cont" class="ut-dial-btn active" data-dial="CONT" type="button">🔊/Ω</button>
+              </div>
+              <div class="ut-dial-subrow" aria-label="Continuity, Resistance, and Diode sub-modes">
+                <button id="ut-sub-cont" class="ut-sub-pill active" data-mode="CONT" type="button">🔊 Cont</button>
+                <button id="ut-sub-ohm" class="ut-sub-pill" data-mode="OHM" type="button">Ω Ohm</button>
+                <button id="ut-sub-diode" class="ut-sub-pill" data-mode="DIODE" type="button">▶| Diode</button>
+              </div>
+            </div>
+
+            <!-- Interactive + RED & - BLK Test Lead Probe Controls (VΩmA / COM Jacks) -->
+            <div class="ut-probes-panel">
+              <button id="btn-ut-probe-red" class="ut-probe-slot red active-slot" type="button" title="Tap a 3D pad to place Red (+) Probe">
+                <span class="ut-probe-head"><strong>+ RED</strong> <span class="ut-jack-tag">VΩmA</span></span>
+                <span id="ut-red-pad-label" class="ut-probe-pad">Tap 3D pad…</span>
+              </button>
+              <button id="btn-ut-probe-black" class="ut-probe-slot black" type="button" title="Tap a 3D pad to place Black (−) Probe">
+                <span class="ut-probe-head"><strong>− BLK</strong> <span class="ut-jack-tag">COM</span></span>
+                <span id="ut-black-pad-label" class="ut-probe-pad">Tap 3D pad…</span>
+              </button>
+            </div>
+
+            <div class="ut-probe-actions">
+              <button id="btn-ut-swap" class="ut-mini-btn" type="button" title="Swap Red (+) and Black (−) leads">⇄ Swap ±</button>
+              <button id="btn-ut-quick-xt60" class="ut-mini-btn ut-mini-primary" type="button" title="Probe ESC BAT+ & BAT−">⚡ XT60</button>
+              <button id="btn-ut-clear" class="ut-mini-btn" type="button" title="Lift both probes">Clear</button>
+            </div>
+
+            <div id="ut-detail-msg" class="ut-detail-msg" role="status">
+              Tap a pad to place Red (+) probe, then a second pad for Black (−).
+            </div>
+
+            <!-- Authentic UT136B+ 3-Jack Bottom Bar -->
+            <div class="ut-jacks-row" aria-hidden="true">
+              <div class="ut-jack"><span class="ut-jack-hole jack-10a"></span><span>10A</span></div>
+              <div class="ut-jack"><span class="ut-jack-hole jack-com"></span><span>COM</span></div>
+              <div class="ut-jack"><span class="ut-jack-hole jack-v"></span><span>VΩmA</span></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
       <!-- Live Action Toast Banner -->
       <div id="bench-toast" class="bench-toast hidden" role="status" aria-live="polite"></div>
 
-      <!-- Bottom Ergonomic Thumb Dock (3 Balanced Symmetrical Strips) -->
+      <!-- Bottom Ergonomic Thumb Dock (Portrait) / Right-Side Studio Rail (Landscape) -->
       <footer class="hud-bottom">
         <div class="dock-row dock-tools">
           <div class="segmented-group tool-seg" role="group" aria-label="Workbench Tool Mode">
@@ -216,9 +295,9 @@
         </div>
 
         <div class="dock-row dock-power">
-          <button id="btn-continuity" class="action-btn btn-meter" type="button">
-            <span class="btn-kicker">MULTIMETER</span>
-            <span class="btn-main">Continuity</span>
+          <button id="btn-continuity" class="action-btn btn-meter" type="button" aria-pressed="false">
+            <span class="btn-kicker">UNI-T UT136B+</span>
+            <span id="meter-btn-label" class="btn-main">Meter ±</span>
           </button>
 
           <button id="btn-smoke-stopper" class="action-btn btn-stopper active" type="button" aria-pressed="true">

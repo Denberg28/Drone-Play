@@ -15,18 +15,18 @@ cd web && npm ci && npm run typecheck && npm test && npm run build
 cd android && gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-## 2. QA Gate Status (`v0.6.0-mvp` — Drone Build, branch `feat/v0.5.1-corner-pads-motor-rev-ui-polish`)
+## 2. QA Gate Status (`v0.7.0-mvp` — Drone Build, branch `feat/v0.7-ut136b-multimeter-landscape-fix`)
 
 | Gate | Check | Status | Evidence Label | Observed Result |
 | --- | --- | --- | --- | --- |
-| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 176.92 kB gzipped). |
-| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`Drone Build`, `versionCode 8`, `0.6.0-mvp`, local SHA-256 `f6f52e33f2d2b104208aee0e7690c79a45f950fe97e67c97c3d9e2d2cd86f0d9`). |
-| B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | **20/20 tests passed** covering all 61 SpeedyBee F405 V4 pads (including all 12 corner `G`/`5V`/`D1–D4` triplet pads beside all 4 M3 screw holes), 3-phase motor reversal parity (straight/cyclic vs. any 2 wires swapped), ESC `T`/`C`, RC Transmitter exercises, 14 tiered exercises, 18 Bench Shop items, and Master Reference Sample. |
+| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 182.86 kB gzipped). |
+| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`Drone Build`, `versionCode 9`, `0.7.0-mvp`, local SHA-256 `3c12b0f7bf6cf96df53200a327a0ca20888b08cfe82ca2d3f8838fe58c764e64`). |
+| B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | **21/21 tests passed** covering `measureWithMultimeter` (UNI-T UT136B+ Continuity cap-chirp/`0.2 Ω` short/`LIVE!` guard/`0.3 Ω` stator, `V⎓ DC` signed `+16.80V`/`-16.80V`/`5.00V`, `▶| Diode` `0.482V` body-diode drop, `Ω` `4.70kΩ` I2C pull-up), all 61 SpeedyBee F405 V4 pads, motor reversal, 14 exercises, and Master Reference. |
 | B — Behavior | `android`: `gradle testDebugUnitTest` (`DronePlayConfigTest.kt`) | **PASS** | build verified | Verified `OfflineAssetPolicy` local-only allowlist. |
-| C — Regression | `v0.5.0-mvp` → `v0.6.0-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 7 → 8); existing level IDs & offline `localStorage` state remain 100% compatible. |
-| D — Integration | Browser 3D WebGL visual check (`390×844` Portrait Sandbox Top + Modals) | **PASS** | simulator tested | 0 console/page errors; visually verified Dark Blue (`#0F2A52`) & White theme, inline minimalist Drone Build emblem, Blueprint White 3D mat, all 12 corner `G`/`5V`/`D1–D4` triplet pads, symmetrical 2-row top ribbon, 3-strip bottom thumb dock, full-height `36px` single-row scrollable modal filter tabs, and zero side clipping across all 4 motors + `CW`/`CCW` rings in `390×844` Top view. |
-| E — Physical Device / HIL | Real Android smartphone validation (`v0.6.0-mvp`) | **BLOCKED** | not tested on `v0.6.0-mvp` (previous builds ran on user's Android phone) | Re-verify `v0.6.0-mvp` on physical handset using checklist below before stable release. |
-| F — Delivery | Versioned Debug APK (`0.6.0-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.6.0-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
+| C — Regression | `v0.6.0-mvp` → `v0.7.0-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 8 → 9); existing level IDs & offline `localStorage` state remain 100% compatible. |
+| D — Integration | Browser 3D WebGL visual check (`844×390` Landscape Studio + UNI-T UT136B+ + Zero-Fog) | **PASS** | simulator tested | 0 console/page errors; visually verified single-row `38px` top ribbon, `148px` right-side vertical studio rail (zero bottom bar blocking bench), zero-fog full-contrast 3D bench, and live floating UNI-T UT136B+ (`OL Ω` cap-chirp, `0.482 V` diode drop on lead swap, backlit LCD, and 3D Red `+` / Black `−` test probes on `ESC BAT+`/`BAT-`). |
+| E — Physical Device / HIL | Real Android smartphone validation (`v0.7.0-mvp`) | **BLOCKED** | not tested on `v0.7.0-mvp` (`v0.6.0-mvp` tested by user on Android phone) | Re-verify `v0.7.0-mvp` on physical handset in both portrait & landscape before stable release. |
+| F — Delivery | Versioned Debug APK (`0.7.0-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.7.0-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
 
 ## 3. Physical Android Smartphone Validation Procedure (Gate E — Required Before Stable Release)
 

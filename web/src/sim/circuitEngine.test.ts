@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runContinuityCheck, simulateCircuit } from './circuitEngine';
+import { measureWithMultimeter, runContinuityCheck, simulateCircuit } from './circuitEngine';
 import {
   FC_BOARD_PROFILES,
   getEffectivePadLabel,
@@ -490,5 +490,119 @@ describe('Drone Play Circuit & Fault Engine', () => {
     expect(m4.actualDirection).toBe('CCW');
     expect(m4.directionReversed).toBe(true);
     expect(m4.spinning).toBe(true);
+  });
+
+  it('measures Continuity, DC Voltage, Resistance, and Diode drop authentically with UNI-T UT136B+ +/- probes', () => {
+    // 1. Continuity on clean unpowered ESC BAT+/BAT- gives cap charge chirp -> OL and verifies safe power bus
+    const cleanCont = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'CONT',
+      redPadId: 'esc:bat_pos',
+      blackPadId: 'esc:bat_neg',
+      powered: false,
+      smokeStopperEnabled: true,
+    });
+    expect(cleanCont.lcdPrimary).toBe('OL');
+    expect(cleanCont.beep).toBe('cap_chirp');
+    expect(cleanCont.verifiesSafePowerBus).toBe(true);
+
+    // 2. Continuity on shorted ESC BAT+/BAT- gives 0.2 Ohm continuous buzzer alarm (danger)
+    const shortCont = measureWithMultimeter(
+      [...CLEAN_POWER_WIRES, w('short', 'esc:bat_pos', 'esc:bat_neg')],
+      {
+        dialMode: 'CONT',
+        redPadId: 'esc:bat_pos',
+        blackPadId: 'esc:bat_neg',
+        powered: false,
+        smokeStopperEnabled: true,
+      },
+    );
+    expect(shortCont.lcdPrimary).toBe('0.2');
+    expect(shortCont.beep).toBe('continuous');
+    expect(shortCont.status).toBe('danger');
+    expect(shortCont.verifiesSafePowerBus).toBe(false);
+
+    // 3. Continuity on live powered circuit triggers LIVE! safety warning
+    const liveWarn = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'CONT',
+      redPadId: 'esc:bat_pos',
+      blackPadId: 'esc:bat_neg',
+      powered: true,
+      smokeStopperEnabled: true,
+    });
+    expect(liveWarn.lcdPrimary).toBe('LIVE!');
+    expect(liveWarn.beep).toBe('warning');
+    expect(liveWarn.status).toBe('danger');
+
+    // 4. Brushless motor stator winding phase-to-phase continuity reads 0.3 Ohm + beep
+    const statorCont = measureWithMultimeter([], {
+      dialMode: 'CONT',
+      redPadId: 'motor1:a',
+      blackPadId: 'motor1:b',
+      powered: false,
+      smokeStopperEnabled: true,
+    });
+    expect(statorCont.lcdPrimary).toBe('0.3');
+    expect(statorCont.beep).toBe('continuous');
+
+    // 5. DC Voltage reads +16.80V normal, -16.80V when +/- leads reversed, +9.00V, +5.00V, +3.30V
+    const vbatPos = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'VDC',
+      redPadId: 'esc:bat_pos',
+      blackPadId: 'esc:bat_neg',
+      powered: true,
+      smokeStopperEnabled: true,
+    });
+    expect(vbatPos.lcdPrimary).toBe('16.80');
+    expect(vbatPos.status).toBe('ok');
+
+    const vbatRev = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'VDC',
+      redPadId: 'esc:bat_neg',
+      blackPadId: 'esc:bat_pos',
+      powered: true,
+      smokeStopperEnabled: true,
+    });
+    expect(vbatRev.lcdPrimary).toBe('-16.80');
+    expect(vbatRev.status).toBe('warning');
+
+    const v5 = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'VDC',
+      redPadId: 'fc:5v_u1',
+      blackPadId: 'fc:gnd',
+      powered: true,
+      smokeStopperEnabled: true,
+    });
+    expect(v5.lcdPrimary).toBe('5.00');
+
+    // 6. Diode test reads 0.482V ESC MOSFET body diode drop (Red+ on GND, Black- on BAT+) vs OL reverse
+    const diodeFwd = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'DIODE',
+      redPadId: 'esc:bat_neg',
+      blackPadId: 'esc:bat_pos',
+      powered: false,
+      smokeStopperEnabled: true,
+    });
+    expect(diodeFwd.lcdPrimary).toBe('0.482');
+    expect(diodeFwd.verifiesSafePowerBus).toBe(true);
+
+    const diodeRev = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'DIODE',
+      redPadId: 'esc:bat_pos',
+      blackPadId: 'esc:bat_neg',
+      powered: false,
+      smokeStopperEnabled: true,
+    });
+    expect(diodeRev.lcdPrimary).toBe('OL');
+
+    // 7. Resistance mode measures 4.70 kOhm I2C pull-up
+    const i2cOhm = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'OHM',
+      redPadId: 'fc:sda',
+      blackPadId: 'fc:3v3',
+      powered: false,
+      smokeStopperEnabled: true,
+    });
+    expect(i2cOhm.lcdPrimary).toBe('4.70');
+    expect(i2cOhm.lcdUnit).toBe('kΩ');
   });
 });

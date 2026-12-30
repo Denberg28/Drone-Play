@@ -187,6 +187,21 @@ export interface ContinuityResult {
   shortedPadIds: string[];
 }
 
+export type MultimeterDialMode = 'OFF' | 'VDC' | 'CONT' | 'OHM' | 'DIODE';
+
+export interface MultimeterReading {
+  dialMode: MultimeterDialMode;
+  redPadId: string | null;
+  blackPadId: string | null;
+  lcdPrimary: string;
+  lcdUnit: string;
+  lcdModeTag: string;
+  beep: 'none' | 'continuous' | 'cap_chirp' | 'warning';
+  status: 'off' | 'open' | 'continuity' | 'ok' | 'warning' | 'danger';
+  detail: string;
+  verifiesSafePowerBus: boolean;
+}
+
 export interface RadioTxState {
   bound: boolean;
   armed: boolean;
