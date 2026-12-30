@@ -1,4 +1,5 @@
 import type {
+  BetaflightConfig,
   ComponentDef,
   ComponentId,
   FcBoardId,
@@ -6,18 +7,84 @@ import type {
   GpsModuleId,
   GpsModuleProfile,
   HardwareSelection,
+  PackCells,
   PadDef,
   Vec3,
   WireColor,
+  WireGauge,
 } from './types';
 
 /* Sim — Electrical safety thresholds
-   Nominal 4S LiPo full charge (16.8V), VTX 9V BEC rail, and regulated 5V/4V5 rail.
+   Nominal 4S (16.8V) & 6S (25.2V) LiPo full charge, VTX 9V BEC rail, and regulated 5V/4V5 rail.
    Adjusting these constants updates overvoltage fault thresholds across all boards. */
 export const BATTERY_FULL_VOLTS = 16.8;
+export const BATTERY_6S_VOLTS = 25.2;
 export const BEC_9V_VOLTS = 9.0;
 export const BEC_5V_VOLTS = 5.0;
 export const LOGIC_MAX_VOLTS = 5.5;
+
+export function getPackFullVoltage(cells: PackCells = 4): number {
+  return cells === 6 ? BATTERY_6S_VOLTS : BATTERY_FULL_VOLTS;
+}
+
+/* Sim — Wire gauge ampacity & physical 3D radius table (Real-world FPV silicone wire) */
+export const WIRE_GAUGE_META: Record<
+  WireGauge,
+  { label: string; shortLabel: string; maxAmps: number; radius: number; purpose: string }
+> = {
+  12: {
+    label: '12 AWG (90A XT60)',
+    shortLabel: '12 AWG',
+    maxAmps: 90,
+    radius: 0.095,
+    purpose: 'Main LiPo XT60 & Low-ESR Capacitor power leads',
+  },
+  18: {
+    label: '18 AWG (35A Motor)',
+    shortLabel: '18 AWG',
+    maxAmps: 35,
+    radius: 0.068,
+    purpose: '3-Phase brushless motor stator leads',
+  },
+  28: {
+    label: '28 AWG (2A Signal)',
+    shortLabel: '28 AWG',
+    maxAmps: 2,
+    radius: 0.044,
+    purpose: 'UART, I2C, DShot, Video, Servo & 5V/9V peripheral wires',
+  },
+};
+
+export function createDefaultBetaflightConfig(
+  fcBoardId: FcBoardId = 'speedybee_f405_v4',
+  preconfigured = true,
+): BetaflightConfig {
+  const profile = FC_BOARD_PROFILES[fcBoardId] ?? FC_BOARD_PROFILES.speedybee_f405_v4;
+  if (!preconfigured) {
+    return {
+      serialRxUart: null,
+      gpsUart: null,
+      vtxSaUart: null,
+      rxProtocol: 'SBUS',
+      propsOut: false,
+      motorReversed: { 1: false, 2: false, 3: false, 4: false },
+      armAuxEnabled: false,
+      beeperAuxEnabled: false,
+      gpsRescueEnabled: false,
+    };
+  }
+  return {
+    serialRxUart: profile.elrsUartNum,
+    gpsUart: profile.gpsUartNum,
+    vtxSaUart: profile.vtxUartNum,
+    rxProtocol: 'CRSF',
+    propsOut: false,
+    motorReversed: { 1: false, 2: false, 3: false, 4: false },
+    armAuxEnabled: true,
+    beeperAuxEnabled: true,
+    gpsRescueEnabled: true,
+  };
+}
 
 /* 3D — Authoritative 30.5×30.5mm M3 Stack Mounting Hole Offset (1 unit = 10mm)
    Shared identically by the Carbon Frame standoffs, BLS 55A ESC, and SpeedyBee F405 V4
@@ -30,7 +97,7 @@ export const DEFAULT_HARDWARE_SELECTION: HardwareSelection = {
 };
 
 /* UI — Wire silicone insulation palette
-   Standard FPV wiring colors (22AWG–12AWG). Keep red (+V) and black (GND) unambiguous. */
+   Standard FPV wiring colors (28AWG–12AWG). Keep red (+V) and black (GND) unambiguous. */
 export const WIRE_COLOR_HEX: Record<WireColor, string> = {
   red: '#dc2626',
   black: '#1f2937',
@@ -82,6 +149,9 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
     size: { x: 4.6, y: 0.22, z: 4.5 },
     elrsUartLabel: 'Top-Right UART2 (G·4V5·R2·T2)',
     gpsUartLabel: 'Bottom-Left UART6 (SDA·SCL / 4V5·G·T6·R6)',
+    elrsUartNum: 2,
+    gpsUartNum: 6,
+    vtxUartNum: 1,
     description:
       '30.5×30.5mm stack FC (USB-C right, all 61 pads interactive incl. all 4 corner G·5V·D1–D4 LED triplets, S9/M5–M8, 5V/G/BAT, BZ+/BZ-, T/C).',
     padLabels: {
@@ -239,6 +309,9 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
     size: { x: 4.0, y: 0.24, z: 4.5 },
     elrsUartLabel: 'Lower-Left UART1 (T1·R1·4V5·GND)',
     gpsUartLabel: 'Top Edge UART3 (SCL·4V5·T3·R3·GND·SDA)',
+    elrsUartNum: 1,
+    gpsUartNum: 3,
+    vtxUartNum: 2,
     description:
       '52×32mm vertical Wing FC + PDB. Top: 9V · SCL·4V5·T3·R3·GND·SDA; mid: CAM/VTX/S9 servo + TEL/CUR; lower-left ELRS: T1·R1·4V5·GND; bottom S1–S4 + BAT+/GND.',
     padLabels: {
@@ -315,6 +388,9 @@ export const FC_BOARD_PROFILES: Record<FcBoardId, FcBoardProfile> = {
     size: { x: 4.5, y: 0.24, z: 3.7 },
     elrsUartLabel: 'Right Edge UART6 (5V·GND·TX6·RX6)',
     gpsUartLabel: 'Top Edge UART2 (5V·GND·TX2·RX2·SDA·SCL)',
+    elrsUartNum: 6,
+    gpsUartNum: 2,
+    vtxUartNum: 1,
     description:
       'STM32H743 wing/VTOL autopilot (3–12S). UART6 for ELRS, UART2 + I2C for GPS, left-edge Analog Cam/VTX/9V, S9 servo + TEL/CUR, and bottom M1–M4 + power.',
     padLabels: {
@@ -440,6 +516,38 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
         role: 'BAT_POS',
         maxVoltage: 25.2,
         localPos: { x: 0.6, y: 0.456, z: -0.78 },
+        recommendedColor: 'red',
+      },
+    ],
+  },
+  {
+    id: 'cap',
+    name: '1000µF 35V Low-ESR Capacitor',
+    shortName: '1000µF Cap',
+    description:
+      'Polarized Low-ESR electrolytic filter capacitor wired across ESC BAT+/BAT- to absorb 4S/6S active-braking EMF voltage spikes. White stripe = CAP- (GND); reversing polarity pops the capacitor!',
+    spreadPos: { x: 2.55, y: 0.36, z: 5.15 },
+    stackPos: { x: 2.05, y: 0.4, z: 3.15 },
+    size: { x: 1.5, y: 0.72, z: 0.78 },
+    pads: [
+      {
+        id: 'cap:neg',
+        componentId: 'cap',
+        label: 'CAP-',
+        role: 'CAP_NEG',
+        maxVoltage: 35.0,
+        functionNote: 'Capacitor Negative (−) cathode marked by the white stripe — wire strictly to ESC BAT- / GND.',
+        localPos: { x: -0.82, y: 0.08, z: -0.22 },
+        recommendedColor: 'black',
+      },
+      {
+        id: 'cap:pos',
+        componentId: 'cap',
+        label: 'CAP+',
+        role: 'CAP_POS',
+        maxVoltage: 35.0,
+        functionNote: 'Capacitor Positive (+) anode lead — wire strictly to ESC BAT+ / VBAT (never reverse!).',
+        localPos: { x: -0.82, y: 0.08, z: 0.22 },
         recommendedColor: 'red',
       },
     ],
@@ -1735,6 +1843,25 @@ export function getPadFunctionNote(
     default:
       return `${pad.role} (max ${pad.maxVoltage}V).`;
   }
+}
+
+export function getRecommendedWireGauge(padId: string): WireGauge {
+  const pad = PAD_BY_ID[padId];
+  if (!pad) return 28;
+  if (
+    pad.role === 'BAT_POS' ||
+    pad.role === 'BAT_NEG' ||
+    pad.role === 'CAP_POS' ||
+    pad.role === 'CAP_NEG' ||
+    pad.id === 'esc:bat_pos' ||
+    pad.id === 'esc:bat_neg'
+  ) {
+    return 12;
+  }
+  if (pad.role === 'MOTOR_PHASE_ESC' || pad.role === 'MOTOR_PHASE_MOTOR') {
+    return 18;
+  }
+  return 28;
 }
 
 /* Sim — Internal PCB copper traces (shared ground plane, 5V BEC rail, VBAT, TEL & SBUS) */

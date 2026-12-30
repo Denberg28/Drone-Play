@@ -5,9 +5,11 @@ import { FULL_BUILD_REFERENCE_WIRES, getLevelById, LEVELS, SHOP_ITEMS } from './
 import {
   areAllExercisesCompleted,
   createDefaultProgress,
+  getExamLevels,
   getStructuredExercises,
   isLevelUnlocked,
   purchaseOrEquipShopItem,
+  recordExamResult,
   recordLevelCompletion,
 } from './progression';
 
@@ -155,5 +157,44 @@ describe('Drone Build Levels & Progression', () => {
     const buyGrom = purchaseOrEquipShopItem(buyStack.next, 'grom_cyan');
     expect(buyGrom.ok).toBe(true);
     expect(buyGrom.next.equippedGrommetId).toBe('grom_cyan');
+  });
+
+  it('provides 3 Blind Certification Exams with hidden faults, 6S/Betaflight setup, and sequential exam unlock', () => {
+    const exams = getExamLevels();
+    expect(exams).toHaveLength(3);
+    expect(exams.every((e) => e.blindExam && e.isExam)).toBe(true);
+
+    // Exam I unlocked immediately; Exam II & III unlock sequentially on passing prior exam
+    let progress = createDefaultProgress();
+    expect(isLevelUnlocked(progress, 'exam-1-blind-short')).toBe(true);
+    expect(isLevelUnlocked(progress, 'exam-2-blind-bf-motors')).toBe(false);
+    expect(isLevelUnlocked(progress, 'exam-3-pro-6s-cert')).toBe(false);
+
+    // Exam I starts with hidden short, reversed cap & 28 AWG battery wire
+    const ex1 = getLevelById('exam-1-blind-short');
+    const ex1Start = simulateCircuit(ex1.starterWires, { powered: true, smokeStopperEnabled: true });
+    expect(ex1Start.smokeStopperTripped).toBe(true);
+    expect(ex1Start.faults.some((f) => f.code === 'SHORT_CIRCUIT')).toBe(true);
+    expect(ex1Start.faults.some((f) => f.code === 'WIRE_UNDERSIZED')).toBe(true);
+
+    // Exam III starts on 6S with missing cap, 9V camera overvoltage, swapped I2C, and 28 AWG motor phase
+    const ex3 = getLevelById('exam-3-pro-6s-cert');
+    expect(ex3.defaultPackCells).toBe(6);
+    const ex3Start = simulateCircuit(ex3.starterWires, {
+      powered: true,
+      smokeStopperEnabled: true,
+      packCells: 6,
+    });
+    expect(ex3Start.faults.some((f) => f.code === 'CAPACITOR_MISSING')).toBe(true);
+    expect(ex3Start.faults.some((f) => f.code === 'OVERVOLTAGE')).toBe(true);
+    expect(ex3Start.faults.some((f) => f.code === 'WIRE_UNDERSIZED')).toBe(true);
+
+    // Passing Exam I unlocks Exam II and records score & coins
+    const pass1 = recordExamResult(progress, 'exam-1-blind-short', 95, 72, true, 400);
+    progress = pass1.next;
+    expect(progress.examResults['exam-1-blind-short']?.passed).toBe(true);
+    expect(progress.examResults['exam-1-blind-short']?.score).toBe(95);
+    expect(isLevelUnlocked(progress, 'exam-2-blind-bf-motors')).toBe(true);
+    expect(isLevelUnlocked(progress, 'exam-3-pro-6s-cert')).toBe(false);
   });
 });

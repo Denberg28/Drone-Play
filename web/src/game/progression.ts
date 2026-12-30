@@ -1,18 +1,25 @@
 import { DEFAULT_HARDWARE_SELECTION, FC_BOARD_PROFILES, GPS_MODULE_PROFILES } from '../sim/hardwareCatalog';
-import type { FcBoardId, GpsModuleId } from '../sim/types';
+import type { FcBoardId, GpsModuleId, PackCells } from '../sim/types';
 import { LEVELS, SHOP_ITEMS } from './levels';
 
 /* Game — Offline local persistence and progression rules
-   All player progress (coins, stars, unlocked levels, equipped cosmetics, and
-   selected FC/GPS hardware boards) is stored 100% locally in localStorage. */
+   All player progress (coins, stars, unlocked levels, certification exams, equipped
+   cosmetics, 4S/6S pack preference, and selected FC/GPS boards) is stored locally. */
 
 export const STORAGE_KEY = 'drone_play_progress_v1';
+
+export interface ExamResultRecord {
+  score: number;
+  timeSec: number;
+  passed: boolean;
+}
 
 export interface PlayerProgress {
   version: 1;
   coins: number;
   xp: number;
   completedLevels: Record<string, { stars: 1 | 2 | 3; bestCoins: number }>;
+  examResults: Record<string, ExamResultRecord>;
   ownedShopIds: string[];
   equippedMatId: string;
   equippedMotorId: string;
@@ -20,6 +27,7 @@ export interface PlayerProgress {
   equippedGrommetId: string;
   selectedFcBoardId: FcBoardId;
   selectedGpsModuleId: GpsModuleId;
+  selectedPackCells: PackCells;
 }
 
 export interface TechnicianRank {
@@ -43,6 +51,7 @@ export function createDefaultProgress(): PlayerProgress {
     coins: 0,
     xp: 0,
     completedLevels: {},
+    examResults: {},
     ownedShopIds: ['mat_slate', 'motor_gunmetal', 'stack_brass', 'grom_yellow'],
     equippedMatId: 'mat_slate',
     equippedMotorId: 'motor_gunmetal',
@@ -50,6 +59,7 @@ export function createDefaultProgress(): PlayerProgress {
     equippedGrommetId: 'grom_yellow',
     selectedFcBoardId: DEFAULT_HARDWARE_SELECTION.fcBoardId,
     selectedGpsModuleId: DEFAULT_HARDWARE_SELECTION.gpsModuleId,
+    selectedPackCells: 4,
   };
 }
 
@@ -62,7 +72,11 @@ export function getTechnicianRank(xp: number): TechnicianRank {
 }
 
 export function getStructuredExercises() {
-  return LEVELS.filter((l) => !l.isSandbox && !l.isReference);
+  return LEVELS.filter((l) => !l.isSandbox && !l.isReference && !l.isExam);
+}
+
+export function getExamLevels() {
+  return LEVELS.filter((l) => Boolean(l.isExam));
 }
 
 export function getCompletedExerciseCount(progress: PlayerProgress): {
@@ -83,6 +97,12 @@ export function isLevelUnlocked(progress: PlayerProgress, levelId: string): bool
   const level = LEVELS.find((l) => l.id === levelId);
   if (!level) return false;
   if (level.isReference) return areAllExercisesCompleted(progress);
+  if (level.isExam) {
+    if (level.number === 101) return true;
+    const prevExam = LEVELS.find((l) => l.isExam && l.number === level.number - 1);
+    if (!prevExam) return true;
+    return Boolean(progress.examResults[prevExam.id]?.passed || progress.completedLevels[prevExam.id]);
+  }
   if (level.number === 1 || level.isSandbox) return true;
   const prevLevel = LEVELS.find((l) => l.number === level.number - 1);
   if (!prevLevel) return true;
@@ -120,6 +140,46 @@ export function recordLevelCompletion(
   };
 
   return { next, coinsDelta, xpDelta, firstClear };
+}
+
+export function recordExamResult(
+  progress: PlayerProgress,
+  levelId: string,
+  score: number,
+  timeSec: number,
+  passed: boolean,
+  coinsEarned: number,
+): { next: PlayerProgress; coinsDelta: number; xpDelta: number; firstPass: boolean } {
+  const prev = progress.examResults[levelId];
+  const firstPass = passed && !prev?.passed;
+  let working = progress;
+  let coinsDelta = 0;
+  let xpDelta = 0;
+
+  if (passed) {
+    const stars: 1 | 2 | 3 = score >= 95 ? 3 : score >= 85 ? 2 : 1;
+    const rec = recordLevelCompletion(progress, levelId, stars, coinsEarned);
+    working = rec.next;
+    coinsDelta = rec.coinsDelta;
+    xpDelta = rec.xpDelta;
+  }
+
+  const bestScore = prev ? Math.max(prev.score, score) : score;
+  const bestTime = prev && prev.passed && passed ? Math.min(prev.timeSec, timeSec) : timeSec;
+
+  const next: PlayerProgress = {
+    ...working,
+    examResults: {
+      ...working.examResults,
+      [levelId]: {
+        score: bestScore,
+        timeSec: bestTime,
+        passed: Boolean(prev?.passed || passed),
+      },
+    },
+  };
+
+  return { next, coinsDelta, xpDelta, firstPass };
 }
 
 export function purchaseOrEquipShopItem(
@@ -179,11 +239,13 @@ export function loadProgress(): PlayerProgress {
       parsed.selectedGpsModuleId && parsed.selectedGpsModuleId in GPS_MODULE_PROFILES
         ? parsed.selectedGpsModuleId
         : defaults.selectedGpsModuleId;
+    const validPack: PackCells = parsed.selectedPackCells === 6 ? 6 : 4;
     return {
       ...defaults,
       ...parsed,
       selectedFcBoardId: validFc,
       selectedGpsModuleId: validGps,
+      selectedPackCells: validPack,
       equippedStackId: parsed.equippedStackId ?? defaults.equippedStackId,
       equippedGrommetId: parsed.equippedGrommetId ?? defaults.equippedGrommetId,
       ownedShopIds: Array.isArray(parsed.ownedShopIds)
@@ -198,6 +260,7 @@ export function loadProgress(): PlayerProgress {
           )
         : defaults.ownedShopIds,
       completedLevels: parsed.completedLevels ?? {},
+      examResults: parsed.examResults ?? {},
     };
   } catch {
     return createDefaultProgress();

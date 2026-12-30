@@ -53,9 +53,12 @@
           </div>
 
           <div class="hud-ribbon-row row-secondary">
-            <button id="btn-boards" class="pill-btn pill-boards pill-board-picker" type="button" title="Select Real FC &amp; GPS Boards">
+            <button id="btn-boards" class="pill-btn pill-boards pill-board-picker" type="button" title="Select Real FC, GPS &amp; LiPo Pack">
               <span id="hud-board-label" class="ellipsis-text">SB F405 V4 · HGLRC M10</span>
               <span class="chevron" aria-hidden="true">▾</span>
+            </button>
+            <button id="btn-betaflight" class="pill-btn pill-bf" type="button" title="Open Betaflight Configurator">
+              ⚙ BF
             </button>
             <button id="btn-shop" class="pill-btn pill-coins" type="button" title="Open Bench Shop">
               <span class="coin-glyph" aria-hidden="true">◈</span>
@@ -86,12 +89,25 @@
           </div>
 
           <div id="mission-body" class="mission-body">
+            <!-- Blind Certification Exam HUD Strip (visible only in Exam Mode) -->
+            <div id="exam-hud-bar" class="exam-hud-bar hidden" role="status" aria-label="Blind Exam Status">
+              <div class="exam-hud-top">
+                <span class="exam-badge">BLIND EXAM</span>
+                <span id="exam-timer" class="exam-metric">00:00</span>
+                <span id="exam-score" class="exam-metric">100%</span>
+                <button id="btn-submit-exam" class="exam-submit-btn" type="button">Submit Exam</button>
+              </div>
+              <div id="exam-hud-note" class="exam-hud-note">
+                Fault highlights &amp; spoiler list hidden — diagnose with UNI-T UT136B+, AWG visual check &amp; BF Config!
+              </div>
+            </div>
+
             <!-- Telemetry & Continuity Readout -->
             <div id="telemetry-strip" class="telemetry-strip">
-              <div class="tele-cell">
-                <span class="tele-label">PACK</span>
+              <button id="btn-pack-toggle" class="tele-cell tele-btn" type="button" title="Toggle 4S (16.8V) / 6S (25.2V) LiPo Pack">
+                <span id="tele-pack-label" class="tele-label">4S PACK ⇄</span>
                 <span id="tele-volts" class="tele-value">0.0V</span>
-              </div>
+              </button>
               <div class="tele-cell">
                 <span class="tele-label">DRAW</span>
                 <span id="tele-amps" class="tele-value">0.00A</span>
@@ -102,11 +118,22 @@
               </div>
             </div>
 
+            <!-- Betaflight Firmware Status Quick Bar -->
+            <div id="bf-quick-bar" class="bf-quick-bar hidden">
+              <div class="bf-quick-chips">
+                <span id="bf-chip-ports" class="bf-chip ok">PORTS</span>
+                <span id="bf-chip-rx" class="bf-chip ok">CRSF</span>
+                <span id="bf-chip-motors" class="bf-chip ok">MOTORS</span>
+                <span id="bf-chip-modes" class="bf-chip ok">ARM</span>
+              </div>
+              <button id="btn-open-bf-inline" class="util-btn" type="button">BF Config</button>
+            </div>
+
             <!-- Betaflight Motor Rotation Direction Strip (CW / CCW + Live Phase-Swap Reversal) -->
             <div id="motor-dir-bar" class="motor-dir-bar hidden" aria-label="Motor Rotation Direction">
               <div class="motor-dir-head">
-                <span>MOTOR ROTATION (PROPS-IN)</span>
-                <span id="motor-dir-note" class="motor-dir-note">Swap 2 wires to reverse</span>
+                <span id="motor-dir-title">MOTOR ROTATION (PROPS-IN)</span>
+                <span id="motor-dir-note" class="motor-dir-note">Swap 2 wires or BF REV</span>
               </div>
               <div class="motor-dir-grid">
                 <div id="mdir-1" class="mdir-cell dir-cw">M1 RR · CW ↻</div>
@@ -162,7 +189,7 @@
             <div id="continuity-banner" class="continuity-banner hidden" role="status"></div>
             <div id="probe-banner" class="probe-banner hidden" role="status"></div>
 
-            <!-- Active Fault List -->
+            <!-- Active Fault List (hidden automatically in Blind Exam Mode!) -->
             <section id="fault-section" class="fault-section hidden" aria-label="Electrical Faults">
               <div class="section-label danger">ELECTRICAL FAULTS DETECTED</div>
               <div id="fault-list" class="fault-list"></div>
@@ -290,8 +317,12 @@
         </div>
 
         <div class="dock-row dock-swatches">
-          <span class="dock-micro-label">WIRE</span>
           <div id="color-swatches" class="color-swatches" role="group" aria-label="Silicone Wire Color"></div>
+          <div id="awg-selector" class="awg-selector" role="group" aria-label="Silicone Wire Gauge (AWG)">
+            <button class="awg-btn active" data-awg="12" type="button" title="12 AWG Heavy Power (60A+)">12G</button>
+            <button class="awg-btn" data-awg="18" type="button" title="18 AWG Brushless Motor Phase (25A)">18G</button>
+            <button class="awg-btn" data-awg="28" type="button" title="28 AWG Signal / UART / I2C (2A)">28G</button>
+          </div>
         </div>
 
         <div class="dock-row dock-power">
@@ -301,12 +332,12 @@
           </button>
 
           <button id="btn-smoke-stopper" class="action-btn btn-stopper active" type="button" aria-pressed="true">
-            <span class="btn-kicker">SAFETY LIMITER</span>
-            <span id="stopper-label" class="btn-main">Stopper: ON</span>
+            <span class="btn-kicker">VIFLY LIMITER</span>
+            <span id="stopper-label" class="btn-main">Stopper: 2A</span>
           </button>
 
           <button id="btn-power" class="action-btn btn-power" type="button" aria-pressed="false">
-            <span class="btn-kicker">XT60 4S LIPO</span>
+            <span id="power-kicker" class="btn-kicker">XT60 4S LIPO</span>
             <span id="power-label" class="btn-main">POWER ON</span>
           </button>
         </div>
@@ -314,29 +345,53 @@
 
       <!-- Modal Backdrop -->
       <div id="modal-backdrop" class="modal-backdrop hidden">
-        <!-- Real Hardware Board & GPS Selector Modal -->
+        <!-- Real Hardware Board, GPS & LiPo Pack Selector Modal -->
         <section id="modal-boards" class="modal-card hidden" role="dialog" aria-labelledby="boards-heading">
           <div class="modal-head">
             <div class="modal-head-text">
-              <h2 id="boards-heading">Hardware Boards &amp; GPS Modules</h2>
-              <p class="modal-sub">Switch real-world FC silkscreens, UARTs, and GPS pin orders anytime.</p>
+              <h2 id="boards-heading">Hardware Boards, GPS &amp; LiPo Pack</h2>
+              <p class="modal-sub">Switch real-world FC silkscreens, UARTs, GPS pin orders, and 4S/6S pack voltage.</p>
             </div>
             <button class="icon-btn modal-close" type="button" aria-label="Close">✕</button>
           </div>
           <div class="modal-list">
-            <div class="section-label">FLIGHT CONTROLLER BOARD</div>
+            <div class="section-label">LIPO BATTERY PACK (4S vs. 6S)</div>
+            <div id="pack-cell-list" class="modal-sublist"></div>
+            <div class="section-label modal-section-gap">FLIGHT CONTROLLER BOARD</div>
             <div id="fc-board-list" class="modal-sublist"></div>
             <div class="section-label modal-section-gap">GPS + COMPASS MODULE (REAL PIN ORDERS)</div>
             <div id="gps-module-list" class="modal-sublist"></div>
           </div>
         </section>
 
-        <!-- Level Selector Modal (Categorized: Beginner, Intermediate, Advanced, Expert, Reference, Sandbox) -->
+        <!-- Betaflight Configurator Companion Modal (Ports · Receiver · Motors · Modes) -->
+        <section id="modal-betaflight" class="modal-card hidden" role="dialog" aria-labelledby="bf-heading">
+          <div class="modal-head">
+            <div class="modal-head-text">
+              <h2 id="bf-heading">Betaflight Configurator Companion</h2>
+              <p id="bf-board-sub" class="modal-sub">Configure UART Ports, CRSF Receiver, Motor Direction &amp; ARM Modes.</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="Close">✕</button>
+          </div>
+          <div id="bf-tabs" class="filter-tabs" role="tablist" aria-label="Betaflight Tabs">
+            <button class="filter-tab active" data-bf-tab="ports" type="button">Ports</button>
+            <button class="filter-tab" data-bf-tab="receiver" type="button">Receiver</button>
+            <button class="filter-tab" data-bf-tab="motors" type="button">Motors</button>
+            <button class="filter-tab" data-bf-tab="modes" type="button">Modes</button>
+          </div>
+          <div id="bf-tab-body" class="modal-list"></div>
+          <div class="bf-modal-footer">
+            <span id="bf-footer-status" class="bf-footer-status">Ready</span>
+            <button id="btn-bf-save" class="pill-btn pill-primary" type="button">Save &amp; Reboot FC</button>
+          </div>
+        </section>
+
+        <!-- Level Selector Modal (Categorized: Beginner, Intermediate, Advanced, Expert, Exam, Reference, Sandbox) -->
         <section id="modal-levels" class="modal-card hidden" role="dialog" aria-labelledby="levels-heading">
           <div class="modal-head">
             <div class="modal-head-text">
-              <h2 id="levels-heading">FPV Wiring Exercises</h2>
-              <p id="levels-sub-text" class="modal-sub">14 exercises across Beginner–Expert tiers + unlockable Full Connection Reference.</p>
+              <h2 id="levels-heading">FPV Wiring Exercises &amp; Exams</h2>
+              <p id="levels-sub-text" class="modal-sub">14 exercises + 3 Blind Certification Exams + unlockable Full Connection Reference.</p>
             </div>
             <button class="icon-btn modal-close" type="button" aria-label="Close">✕</button>
           </div>
@@ -391,9 +446,9 @@
           <div id="shop-grid" class="modal-list"></div>
         </section>
 
-        <!-- Level Complete Modal -->
+        <!-- Level Complete / Exam Grade Modal -->
         <section id="modal-complete" class="modal-card compact-modal hidden" role="dialog" aria-labelledby="complete-heading">
-          <div class="complete-badge">BENCH VERIFIED</div>
+          <div id="complete-badge" class="complete-badge">BENCH VERIFIED</div>
           <h2 id="complete-heading">Exercise Complete!</h2>
           <div id="complete-stars" class="complete-stars" aria-label="Star rating">★★★</div>
           <p id="complete-summary" class="complete-summary"></p>

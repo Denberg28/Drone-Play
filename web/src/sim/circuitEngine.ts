@@ -1,15 +1,17 @@
 import {
   ALL_PADS,
-  BATTERY_FULL_VOLTS,
   BEC_5V_VOLTS,
   BEC_9V_VOLTS,
+  createDefaultBetaflightConfig,
   DEFAULT_HARDWARE_SELECTION,
   FC_BOARD_PROFILES,
   getEffectivePadLabel,
+  getPackFullVoltage,
   INTERNAL_BOARD_BRIDGES,
   PAD_BY_ID,
 } from './hardwareCatalog';
 import type {
+  BetaflightConfig,
   ComponentId,
   ContinuityResult,
   DiagnosticFault,
@@ -17,9 +19,11 @@ import type {
   MotorStatus,
   MultimeterDialMode,
   MultimeterReading,
+  PackCells,
   PadDef,
   RadioTxState,
   SimulationReport,
+  SmokeStopperMode,
   Wire,
 } from './types';
 
@@ -121,6 +125,7 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
 
   const batteryMainShort = uf.connected('battery:pos', 'battery:neg');
   const escPowerShort = uf.connected('esc:bat_pos', 'esc:bat_neg');
+  const capPowerShort = uf.connected('cap:pos', 'cap:neg');
   const fcPowerShort = uf.connected('fc:vbat', 'fc:gnd');
   const bec5vShort = uf.connected('fc:5v_u1', 'fc:gnd');
   const bec9vShort = uf.connected('fc:9v', 'fc:gnd');
@@ -140,8 +145,15 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
     uf.connected('battery:neg', 'esc:bat_pos') ||
     uf.connected('battery:pos', 'fc:gnd') ||
     uf.connected('battery:neg', 'fc:vbat');
+  const reversedCap =
+    uf.connected('cap:pos', 'esc:bat_neg') ||
+    uf.connected('cap:pos', 'fc:gnd') ||
+    uf.connected('cap:pos', 'battery:neg') ||
+    uf.connected('cap:neg', 'esc:bat_pos') ||
+    uf.connected('cap:neg', 'fc:vbat') ||
+    uf.connected('cap:neg', 'battery:pos');
 
-  if (batteryMainShort || escPowerShort || fcPowerShort) {
+  if (batteryMainShort || escPowerShort || fcPowerShort || capPowerShort) {
     return {
       passed: false,
       resistanceLabel: '0.2 Ω (DEAD SHORT)',
@@ -151,13 +163,17 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
     };
   }
 
-  if (reversedBattery) {
+  if (reversedBattery || reversedCap) {
     return {
       passed: false,
       resistanceLabel: 'REVERSE DIODE (0.4V)',
       beepAlarm: true,
-      summary: 'POLARITY ALARM! Battery + and - are reversed into the ESC/FC power pads. Swap before powering!',
-      shortedPadIds: ['battery:pos', 'battery:neg', 'esc:bat_pos', 'esc:bat_neg'],
+      summary: reversedCap
+        ? 'CAPACITOR POLARITY ALARM! Low-ESR 1000µF CAP+ / CAP− stripe is wired backwards — it will pop on power!'
+        : 'POLARITY ALARM! Battery + and - are reversed into the ESC/FC power pads. Swap before powering!',
+      shortedPadIds: reversedCap
+        ? ['cap:pos', 'cap:neg', 'esc:bat_pos', 'esc:bat_neg']
+        : ['battery:pos', 'battery:neg', 'esc:bat_pos', 'esc:bat_neg'],
     };
   }
 
@@ -203,7 +219,7 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
       summary: highTo3v3Short
         ? '3.3V RAIL BRIDGE! Higher voltage (5V/9V/VBAT) is bridged to the 3V3 STM32 rail — instant MCU failure!'
         : vbatTo5vShort
-          ? 'RAIL BRIDGE! High-voltage VBAT (16.8V) is bridged to the 5V/4V5 rail. Disconnect immediately!'
+          ? 'RAIL BRIDGE! High-voltage VBAT is bridged to the 5V/4V5 rail. Disconnect immediately!'
           : 'RAIL BRIDGE! The 9V VTX BEC is bridged to the 5V/4V5 rail. Disconnect before powering!',
       shortedPadIds: highTo3v3Short
         ? ['fc:3v3', 'fc:5v_u1']
@@ -226,6 +242,7 @@ function isPowerRailPad(pad: PadDef | undefined): boolean {
   if (!pad) return false;
   return (
     pad.role === 'BAT_POS' ||
+    pad.role === 'CAP_POS' ||
     pad.role === 'VBAT_IN' ||
     pad.role === 'VBAT_OUT' ||
     pad.role === 'PWR_9V_OUT' ||
@@ -238,7 +255,7 @@ function isPowerRailPad(pad: PadDef | undefined): boolean {
 
 function isGroundPad(pad: PadDef | undefined): boolean {
   if (!pad) return false;
-  return pad.role === 'BAT_NEG' || pad.role === 'GND';
+  return pad.role === 'BAT_NEG' || pad.role === 'CAP_NEG' || pad.role === 'GND';
 }
 
 function isSameMotorStatorPair(padA: PadDef | undefined, padB: PadDef | undefined): boolean {
@@ -255,13 +272,14 @@ function getPadVoltagePotential(
   padId: string,
   uf: NetUnionFind,
   report: SimulationReport,
+  packVolts: number,
 ): number | null {
   const isCleanLive = report.powered && !report.smokeStopperTripped && !report.magicSmoke;
 
-  // Battery terminal itself always has 16.80V potential unless dead-shorted
+  // Battery terminal itself always has pack full voltage (16.80V 4S or 25.20V 6S) unless dead-shorted
   if (uf.connected(padId, 'battery:pos') && !uf.connected('battery:pos', 'battery:neg')) {
     if (isCleanLive || padId === 'battery:pos') {
-      return BATTERY_FULL_VOLTS;
+      return packVolts;
     }
   }
   if (uf.connected(padId, 'battery:neg') || uf.connected(padId, 'esc:bat_neg') || uf.connected(padId, 'fc:gnd')) {
@@ -271,7 +289,7 @@ function getPadVoltagePotential(
   if (!isCleanLive) return null;
 
   if (report.subsystems.escPowered && (uf.connected(padId, 'esc:bat_pos') || uf.connected(padId, 'fc:vbat'))) {
-    return BATTERY_FULL_VOLTS;
+    return packVolts;
   }
   if (report.subsystems.fcPowered) {
     if (uf.connected(padId, 'fc:9v')) return BEC_9V_VOLTS;
@@ -302,10 +320,15 @@ export function measureWithMultimeter(
     blackPadId: string | null;
     powered: boolean;
     smokeStopperEnabled: boolean;
+    smokeStopperMode?: SmokeStopperMode;
+    packCells?: PackCells;
+    betaflightConfig?: BetaflightConfig;
     hardware?: HardwareSelection;
   },
 ): MultimeterReading {
   const { dialMode, redPadId, blackPadId, powered, smokeStopperEnabled } = options;
+  const packCells: PackCells = options.packCells ?? 4;
+  const packVolts = getPackFullVoltage(packCells);
   const hardware = options.hardware ?? DEFAULT_HARDWARE_SELECTION;
   const padTag = (id: string) => {
     const p = PAD_BY_ID[id];
@@ -365,15 +388,22 @@ export function measureWithMultimeter(
   }
 
   const uf = buildNetlist(wires, true);
-  const report = simulateCircuit(wires, { powered, smokeStopperEnabled, hardware });
+  const report = simulateCircuit(wires, {
+    powered,
+    smokeStopperEnabled,
+    smokeStopperMode: options.smokeStopperMode,
+    packCells,
+    betaflightConfig: options.betaflightConfig,
+    hardware,
+  });
   const redPad = PAD_BY_ID[redPadId];
   const blackPad = PAD_BY_ID[blackPadId];
   const redName = padTag(redPadId);
   const blackName = padTag(blackPadId);
   const sameNet = uf.connected(redPadId, blackPadId);
 
-  const vRed = getPadVoltagePotential(redPadId, uf, report);
-  const vBlack = getPadVoltagePotential(blackPadId, uf, report);
+  const vRed = getPadVoltagePotential(redPadId, uf, report, packVolts);
+  const vBlack = getPadVoltagePotential(blackPadId, uf, report, packVolts);
 
   // 1. DC Voltage Mode (V⎓)
   if (dialMode === 'VDC') {
@@ -428,8 +458,7 @@ export function measureWithMultimeter(
       lcdModeTag: modeTagMap[dialMode],
       beep: 'warning',
       status: 'danger',
-      detail:
-        'DANGER! Cut LiPo power (or switch dial to V⎓ DC) — never use Continuity / Ω / Diode on an energized 4S circuit!',
+      detail: `DANGER! Cut LiPo power (or switch dial to V⎓ DC) — never use Continuity / Ω / Diode on an energized ${packCells}S circuit!`,
       verifiesSafePowerBus: false,
     };
   }
@@ -653,13 +682,24 @@ export function simulateCircuit(
   options: {
     powered: boolean;
     smokeStopperEnabled: boolean;
+    smokeStopperMode?: SmokeStopperMode;
+    packCells?: PackCells;
+    betaflightConfig?: BetaflightConfig;
     hardware?: HardwareSelection;
     txState?: Partial<RadioTxState>;
   },
 ): SimulationReport {
-  const { powered, smokeStopperEnabled } = options;
+  const { powered } = options;
+  const packCells: PackCells = options.packCells ?? 4;
+  const packVolts = getPackFullVoltage(packCells);
+  const explicitStopperMode = options.smokeStopperMode;
+  const smokeStopperMode: SmokeStopperMode =
+    explicitStopperMode ?? (options.smokeStopperEnabled ? '2a' : 'off');
+  const smokeStopperEnabled = smokeStopperMode !== 'off';
   const hardware = options.hardware ?? DEFAULT_HARDWARE_SELECTION;
   const fcProfile = FC_BOARD_PROFILES[hardware.fcBoardId] ?? FC_BOARD_PROFILES.speedybee_f405_v4;
+  const bf: BetaflightConfig =
+    options.betaflightConfig ?? createDefaultBetaflightConfig(hardware.fcBoardId, true);
   const padLabel = (id: string) => getEffectivePadLabel(id, hardware);
 
   const uf = buildNetlist(wires, true);
@@ -698,6 +738,20 @@ export function simulateCircuit(
       affectedPadIds: ['esc:bat_pos', 'esc:bat_neg'],
       affectedWireIds: findWiresInNet(wires, uf, 'esc:bat_pos'),
       affectedComponents: ['esc'],
+    });
+  }
+
+  if (uf.connected('cap:pos', 'cap:neg') && !uf.connected('esc:bat_pos', 'esc:bat_neg')) {
+    pushFault({
+      id: 'short:cap_legs',
+      code: 'SHORT_CIRCUIT',
+      severity: 'critical',
+      title: 'Low-ESR Capacitor Leads Shorted (CAP+ to CAP−)',
+      detail: 'The 1000µF 35V electrolytic capacitor positive and negative leads are bridged directly together.',
+      fixHint: 'Wire CAP+ strictly to ESC BAT+ and CAP− (white stripe) strictly to ESC BAT−.',
+      affectedPadIds: ['cap:pos', 'cap:neg'],
+      affectedWireIds: findWiresInNet(wires, uf, 'cap:pos'),
+      affectedComponents: ['cap', 'esc'],
     });
   }
 
@@ -757,7 +811,7 @@ export function simulateCircuit(
     });
   }
 
-  // 2. Reverse Polarity Checks (Main Battery, ESC->FC, ELRS, GPS)
+  // 2. Reverse Polarity Checks (Main Battery, Low-ESR Capacitor, ESC->FC, ELRS, GPS)
   const batReversedOnEsc =
     (uf.connected('battery:pos', 'esc:bat_neg') || uf.connected('battery:neg', 'esc:bat_pos')) &&
     !uf.connected('battery:pos', 'battery:neg');
@@ -776,6 +830,30 @@ export function simulateCircuit(
         new Set(['battery:pos', 'battery:neg', 'esc:bat_pos', 'esc:bat_neg']),
       ),
       affectedComponents: ['battery', 'esc'],
+    });
+  }
+
+  const capReversed =
+    (uf.connected('cap:pos', 'esc:bat_neg') ||
+      uf.connected('cap:pos', 'fc:gnd') ||
+      uf.connected('cap:pos', 'battery:neg') ||
+      uf.connected('cap:neg', 'esc:bat_pos') ||
+      uf.connected('cap:neg', 'fc:vbat') ||
+      uf.connected('cap:neg', 'battery:pos')) &&
+    !uf.connected('esc:bat_pos', 'esc:bat_neg') &&
+    !uf.connected('cap:pos', 'cap:neg');
+
+  if (capReversed) {
+    pushFault({
+      id: 'polarity:cap',
+      code: 'REVERSE_POLARITY',
+      severity: 'critical',
+      title: 'Reverse Polarity on 1000µF 35V Electrolytic Capacitor',
+      detail: 'Electrolytic capacitors are strictly polarized! Reversing CAP+ and CAP− (white stripe) boils the electrolyte and violently pops the canister.',
+      fixHint: 'Connect CAP+ (Red) → ESC BAT+, and CAP− (white stripe, Black) → ESC BAT−.',
+      affectedPadIds: ['cap:pos', 'cap:neg', 'esc:bat_pos', 'esc:bat_neg'],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['cap:pos', 'cap:neg'])),
+      affectedComponents: ['cap'],
     });
   }
 
@@ -826,7 +904,7 @@ export function simulateCircuit(
     });
   }
 
-  // 3. Overvoltage Checks (16.8V VBAT, 9V VTX BEC, or 5V routed to 3.3V MCU rail)
+  // 3. Overvoltage Checks (4S/6S VBAT, 9V VTX BEC, or 5V routed to 3.3V MCU rail)
   const highVoltagePads = ['battery:pos', 'esc:bat_pos', 'esc:vbat_out', 'fc:vbat'];
   const highVoltageRoots = new Set(highVoltagePads.map((id) => uf.find(id)));
   const rail9vRoot = uf.find('fc:9v');
@@ -836,14 +914,14 @@ export function simulateCircuit(
 
   for (const pad of ALL_PADS) {
     const padRoot = uf.find(pad.id);
-    if (pad.maxVoltage < BATTERY_FULL_VOLTS && highVoltageRoots.has(padRoot)) {
+    if (pad.maxVoltage < packVolts && highVoltageRoots.has(padRoot)) {
       const isLiveBat = padRoot === batPosRoot;
       pushFault({
         id: `overvoltage:${pad.id}`,
         code: 'OVERVOLTAGE',
         severity: 'critical',
-        title: `Overvoltage on ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} (${BATTERY_FULL_VOLTS}V → ${pad.maxVoltage}V max)`,
-        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for max ${pad.maxVoltage}V, but it is connected to the 4S VBAT rail (${BATTERY_FULL_VOLTS}V)${isLiveBat ? ' — instant magic smoke!' : '.'}`,
+        title: `Overvoltage on ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} (${packVolts}V → ${pad.maxVoltage}V max)`,
+        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for max ${pad.maxVoltage}V, but it is connected to the ${packCells}S VBAT rail (${packVolts}V)${isLiveBat ? ' — instant magic smoke!' : '.'}`,
         fixHint: `Disconnect ${padLabel(pad.id)} from VBAT/BAT+ and route it to a regulated 5V/4V5 or matching logic pad.`,
         affectedPadIds: [pad.id],
         affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id])),
@@ -884,6 +962,46 @@ export function simulateCircuit(
         affectedPadIds: [pad.id, 'fc:3v3'],
         affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id, 'fc:3v3'])),
         affectedComponents: [pad.componentId, 'fc'],
+      });
+    }
+  }
+
+  // 3b. Wire Gauge (AWG) Ampacity Safety Checks
+  const heavyPowerPads = new Set(['battery:pos', 'battery:neg', 'esc:bat_pos', 'esc:bat_neg']);
+  for (const w of wires) {
+    if (w.awg === undefined) continue;
+    const touchesMainBat = heavyPowerPads.has(w.fromPadId) || heavyPowerPads.has(w.toPadId);
+    const pFrom = PAD_BY_ID[w.fromPadId];
+    const pTo = PAD_BY_ID[w.toPadId];
+    const touchesMotorPhase =
+      pFrom?.role === 'MOTOR_PHASE_MOTOR' ||
+      pFrom?.role === 'MOTOR_PHASE_ESC' ||
+      pTo?.role === 'MOTOR_PHASE_MOTOR' ||
+      pTo?.role === 'MOTOR_PHASE_ESC';
+
+    if (touchesMainBat && w.awg === 28) {
+      pushFault({
+        id: `awg:undersized_power_${w.id}`,
+        code: 'WIRE_UNDERSIZED',
+        severity: 'critical',
+        title: `28 AWG Signal Wire Used on Main Battery Bus (${padLabel(w.fromPadId)} → ${padLabel(w.toPadId)})`,
+        detail: '28 AWG silicone wire is only rated for ~2A! Using thin signal wire on the XT60 / ESC main battery leads melts insulation and ignites under load.',
+        fixHint: 'Delete this 28 AWG wire, select 12 AWG heavy power gauge, and re-route the main LiPo lead.',
+        affectedPadIds: [w.fromPadId, w.toPadId],
+        affectedWireIds: [w.id],
+        affectedComponents: ['battery', 'esc'],
+      });
+    } else if (touchesMotorPhase && w.awg === 28) {
+      pushFault({
+        id: `awg:undersized_motor_${w.id}`,
+        code: 'WIRE_UNDERSIZED',
+        severity: 'warning',
+        title: `28 AWG Undersized Wire on Brushless Motor Phase (${padLabel(w.fromPadId)} → ${padLabel(w.toPadId)})`,
+        detail: '5-inch 2306 brushless motor phases draw 25–45A bursts; 28 AWG signal wire will overheat and desolder mid-flight.',
+        fixHint: 'Replace this motor phase wire using 18 AWG (Motor gauge) or 12 AWG.',
+        affectedPadIds: [w.fromPadId, w.toPadId],
+        affectedWireIds: [w.id],
+        affectedComponents: [pFrom?.componentId ?? 'esc'],
       });
     }
   }
@@ -1081,14 +1199,17 @@ export function simulateCircuit(
     }
   }
 
-  // 7. Brushless 3-Phase Motor Wiring Checks
+  // 7. Brushless 3-Phase Motor Wiring & Betaflight Props-In / Props-Out / Software Reversal Checks
   const motorStatuses: MotorStatus[] = [];
-  const expectedDirs: Record<1 | 2 | 3 | 4, 'CW' | 'CCW'> = {
+  const standardDirs: Record<1 | 2 | 3 | 4, 'CW' | 'CCW'> = {
     1: 'CW',
     2: 'CCW',
     3: 'CCW',
     4: 'CW',
   };
+  const expectedDirs: Record<1 | 2 | 3 | 4, 'CW' | 'CCW'> = bf.propsOut
+    ? { 1: 'CCW', 2: 'CW', 3: 'CW', 4: 'CCW' }
+    : standardDirs;
 
   for (let m = 1 as 1 | 2 | 3 | 4; m <= 4; m = (m + 1) as 1 | 2 | 3 | 4) {
     const compId = `motor${m}` as ComponentId;
@@ -1170,20 +1291,23 @@ export function simulateCircuit(
       }
     }
     const phasesConnected = motorFaulted ? 0 : matchedEscPads.size;
+    const softwareReversed = Boolean(bf.motorReversed[m]);
     let actualDirection: 'CW' | 'CCW' | null = null;
     let directionReversed = false;
     if (phasesConnected === 3 && !motorFaulted && phaseEscIndex.every((idx) => idx >= 0)) {
-      // 3-phase brushless permutation parity:
-      // Even inversions (0 or 2: A-B-C, B-C-A, C-A-B) => normal rotation.
-      // Odd inversions (1 or 3: any 2 phase wires swapped) => physical motor reversal (CW <-> CCW).
+      // 3-phase brushless permutation parity combined with Betaflight / BLHeli_S software reversal:
+      // Even inversions (A-B-C, B-C-A, C-A-B) => standard hardware spin; odd inversions => hardware reversed.
+      // Software motor reversal flips spin in firmware without resoldering wires!
       const [pA, pB, pC] = phaseEscIndex;
       const inversions = (pA > pB ? 1 : 0) + (pA > pC ? 1 : 0) + (pB > pC ? 1 : 0);
-      directionReversed = inversions % 2 === 1;
-      actualDirection = directionReversed
-        ? expectedDirs[m] === 'CW'
+      const hardwareReversed = inversions % 2 === 1;
+      const flipFromStandard = hardwareReversed !== softwareReversed;
+      actualDirection = flipFromStandard
+        ? standardDirs[m] === 'CW'
           ? 'CCW'
           : 'CW'
-        : expectedDirs[m];
+        : standardDirs[m];
+      directionReversed = actualDirection !== expectedDirs[m];
     }
 
     if (phasesConnected > 0 && phasesConnected < 3 && !motorFaulted) {
@@ -1212,15 +1336,35 @@ export function simulateCircuit(
       expectedDirection: expectedDirs[m],
       actualDirection,
       directionReversed,
+      softwareReversed,
       spinning: false,
       faulted: motorFaulted,
     });
   }
 
-  // 8. Missing Ground Return Warnings
+  // 8. Missing Ground Return & 6S Low-ESR Capacitor Warnings
   const batteryPosOnEsc = uf.connected('battery:pos', 'esc:bat_pos');
   const batteryNegOnEsc = uf.connected('battery:neg', 'esc:bat_neg');
   const batteryAttached = batteryPosOnEsc && batteryNegOnEsc;
+  const capacitorFiltered =
+    uf.connected('cap:pos', 'esc:bat_pos') &&
+    uf.connected('cap:neg', 'esc:bat_neg') &&
+    !faults.some((f) => f.affectedComponents.includes('cap'));
+
+  if (packCells === 6 && batteryAttached && !capacitorFiltered) {
+    pushFault({
+      id: 'cap:missing_on_6s',
+      code: 'CAPACITOR_MISSING',
+      severity: 'warning',
+      title: '6S LiPo Running Without Low-ESR 1000µF 35V Capacitor',
+      detail: '6S packs (25.2V) generate >35V active-braking voltage spikes on ESC pads that fry gyro/BEC regulators and inject heavy FPV video noise.',
+      fixHint: 'Solder CAP+ (Red) → ESC BAT+ and CAP− (white stripe, Black) → ESC BAT−.',
+      affectedPadIds: ['cap:pos', 'cap:neg', 'esc:bat_pos', 'esc:bat_neg'],
+      affectedWireIds: [],
+      affectedComponents: ['cap', 'esc'],
+    });
+  }
+
   const hasCriticalFault = faults.some((f) => f.severity === 'critical');
 
   if (uf.connected('esc:vbat_out', 'fc:vbat') && !uf.connected('esc:gnd_out', 'fc:gnd')) {
@@ -1329,78 +1473,95 @@ export function simulateCircuit(
     });
   }
 
-  // 9. Determine Live Energized State, Smoke Stopper Protection, & Subsystem Status
+  // 9. Determine Live Energized State, Betaflight Readiness, & Selectable 1A/2A/OFF Smoke Stopper
   const criticalFaultTriggered = powered && hasCriticalFault;
-  const smokeStopperTripped = criticalFaultTriggered && smokeStopperEnabled;
+  let smokeStopperTripped = criticalFaultTriggered && smokeStopperEnabled;
   const magicSmoke = criticalFaultTriggered && !smokeStopperEnabled;
 
-  const safePowerActive = powered && batteryAttached && !hasCriticalFault;
-  const escPowered = safePowerActive;
-  const fcPowered =
-    escPowered && uf.connected('esc:vbat_out', 'fc:vbat') && uf.connected('esc:gnd_out', 'fc:gnd');
-  const bec5vActive = fcPowered;
-  const bec9vActive = fcPowered;
+  // Betaflight Ports / Receiver / Motors / Modes evaluation
+  const elrsPhysicallyWired = uf.connected('fc:tx1', 'elrs:rx') && uf.connected('fc:rx1', 'elrs:tx');
+  const gpsPhysicallyWired = uf.connected('fc:tx2', 'gps:rx') && uf.connected('fc:rx2', 'gps:tx');
+  const vtxSaPhysicallyWired = uf.connected('vtx:sa', 'fc:tx_vtx') || uf.connected('vtx:sa', 'fc:t3');
 
-  const escTelemetryLinked =
+  const bfSerialPortOk = bf.serialRxUart === fcProfile.elrsUartNum;
+  const bfGpsPortOk = !gpsPhysicallyWired || bf.gpsUart === fcProfile.gpsUartNum;
+  const bfVtxPortOk = !vtxSaPhysicallyWired || bf.vtxSaUart === fcProfile.vtxUartNum;
+  const bfPortsReady = bfSerialPortOk && bfGpsPortOk && bfVtxPortOk;
+  const bfReceiverReady = bf.rxProtocol === 'CRSF';
+  const bfMotorsAligned = motorStatuses.every((ms) => ms.phasesConnected < 3 || !ms.directionReversed);
+  const bfModesReady = bf.armAuxEnabled;
+  const bfConfigComplete = bfPortsReady && bfReceiverReady && bfMotorsAligned && bfModesReady;
+
+  const safePowerActive = powered && batteryAttached && !hasCriticalFault;
+  let escPowered = safePowerActive;
+  let fcPowered =
+    escPowered && uf.connected('esc:vbat_out', 'fc:vbat') && uf.connected('esc:gnd_out', 'fc:gnd');
+  let bec5vActive = fcPowered;
+  let bec9vActive = fcPowered;
+
+  let escTelemetryLinked =
     escPowered &&
     fcPowered &&
     uf.connected('esc:tel', 'fc:tel') &&
     !uf.connected('esc:tel', 'fc:curr');
-  const currentSensorLinked =
+  let currentSensorLinked =
     escPowered &&
     fcPowered &&
     uf.connected('esc:curr', 'fc:curr') &&
     !uf.connected('esc:curr', 'fc:tel');
 
-  const elrsPowered =
+  let elrsPowered =
     bec5vActive && uf.connected('fc:5v_u1', 'elrs:5v') && uf.connected('fc:gnd', 'elrs:gnd');
-  const elrsLinked =
+  let elrsLinked =
     elrsPowered &&
-    uf.connected('fc:tx1', 'elrs:rx') &&
-    uf.connected('fc:rx1', 'elrs:tx') &&
+    elrsPhysicallyWired &&
     !faults.some((f) => f.affectedComponents.includes('elrs'));
 
-  const txBound = Boolean(options.txState?.bound) && elrsLinked && faults.length === 0;
-  const txArmed = txBound && Boolean(options.txState?.armed);
+  let txBound =
+    Boolean(options.txState?.bound) &&
+    elrsLinked &&
+    bfSerialPortOk &&
+    bfReceiverReady &&
+    faults.length === 0;
+  let txArmed = txBound && bfModesReady && Boolean(options.txState?.armed);
   const txThrottlePct = txArmed
     ? Math.max(0, Math.min(100, options.txState?.throttlePct ?? 0))
     : 0;
 
-  const gpsPowered =
+  let gpsPowered =
     bec5vActive && uf.connected('fc:5v_u2', 'gps:5v') && uf.connected('fc:gnd', 'gps:gnd');
-  const gpsUartLinked =
-    gpsPowered && uf.connected('fc:tx2', 'gps:rx') && uf.connected('fc:rx2', 'gps:tx');
-  const compassLinked =
+  let gpsUartLinked = gpsPowered && gpsPhysicallyWired;
+  let compassLinked =
     gpsPowered && uf.connected('fc:sda', 'gps:sda') && uf.connected('fc:scl', 'gps:scl');
 
-  const cameraPowered =
+  let cameraPowered =
     bec5vActive && uf.connected('fc:5v_cam', 'camera:5v') && uf.connected('fc:gnd', 'camera:gnd');
-  const cameraVideoLinked =
+  let cameraVideoLinked =
     cameraPowered &&
     uf.connected('camera:vid', 'fc:cam') &&
     !faults.some((f) => f.code === 'VIDEO_SIGNAL_ERROR');
 
-  const vtxPowered =
+  let vtxPowered =
     bec9vActive &&
     (uf.connected('fc:9v', 'vtx:vcc') || uf.connected('fc:vbat', 'vtx:vcc')) &&
     uf.connected('fc:gnd', 'vtx:gnd');
-  const vtxVideoLinked =
+  let vtxVideoLinked =
     vtxPowered &&
     uf.connected('vtx:vid', 'fc:vtx') &&
     !faults.some((f) => f.code === 'VIDEO_SIGNAL_ERROR');
-  const vtxSmartAudioLinked =
+  let vtxSmartAudioLinked =
     vtxPowered &&
-    (uf.connected('vtx:sa', 'fc:tx_vtx') || uf.connected('vtx:sa', 'fc:t3')) &&
+    vtxSaPhysicallyWired &&
     !faults.some((f) => f.code === 'VTX_CONTROL_ERROR');
-  const analogFpvLive = cameraVideoLinked && vtxVideoLinked;
+  let analogFpvLive = cameraVideoLinked && vtxVideoLinked;
 
-  const servoPowered =
+  let servoPowered =
     bec5vActive && uf.connected('fc:5v_cam', 'servo:5v') && uf.connected('fc:gnd', 'servo:gnd');
-  const servoSignalLinked =
+  let servoSignalLinked =
     servoPowered &&
     servoSignalAnyValid &&
     !faults.some((f) => f.affectedComponents.includes('servo'));
-  const servoActive = servoPowered && servoSignalLinked;
+  let servoActive = servoPowered && servoSignalLinked;
 
   let motorsReadyCount = 0;
   let allSignalsOk = true;
@@ -1410,6 +1571,65 @@ export function simulateCircuit(
       motorsReadyCount++;
       if (escPowered && fcPowered && ms.signalConnected) {
         ms.spinning = true;
+      }
+    }
+  }
+
+  let estimatedCurrentAmps = 0;
+  if (powered) {
+    if (smokeStopperTripped) {
+      estimatedCurrentAmps = smokeStopperMode === '1a' ? 1.0 : 2.0;
+    } else if (magicSmoke) {
+      estimatedCurrentAmps = 48.5;
+    } else if (escPowered) {
+      estimatedCurrentAmps = 0.18;
+      if (fcPowered) estimatedCurrentAmps += 0.22;
+      if (elrsPowered) estimatedCurrentAmps += 0.08;
+      if (gpsPowered) estimatedCurrentAmps += 0.09;
+      if (cameraPowered) estimatedCurrentAmps += 0.14;
+      if (vtxPowered) estimatedCurrentAmps += 0.38;
+      if (servoActive) estimatedCurrentAmps += 0.18;
+      const perMotorAmps = 0.45 + (txThrottlePct / 100) * 2.8;
+      estimatedCurrentAmps += motorStatuses.filter((m) => m.spinning).length * perMotorAmps;
+    }
+  }
+
+  // Real-world VIFLY ShortSaver 1A / 2A current-limit tripping on excessive live motor/throttle load
+  if (
+    powered &&
+    !smokeStopperTripped &&
+    !magicSmoke &&
+    explicitStopperMode &&
+    explicitStopperMode !== 'off'
+  ) {
+    const tripLimit = explicitStopperMode === '1a' ? 1.2 : 3.5;
+    if (estimatedCurrentAmps > tripLimit) {
+      smokeStopperTripped = true;
+      estimatedCurrentAmps = explicitStopperMode === '1a' ? 1.0 : 2.0;
+      escPowered = false;
+      fcPowered = false;
+      bec5vActive = false;
+      bec9vActive = false;
+      escTelemetryLinked = false;
+      currentSensorLinked = false;
+      elrsPowered = false;
+      elrsLinked = false;
+      txBound = false;
+      txArmed = false;
+      gpsPowered = false;
+      gpsUartLinked = false;
+      compassLinked = false;
+      cameraPowered = false;
+      cameraVideoLinked = false;
+      vtxPowered = false;
+      vtxVideoLinked = false;
+      vtxSmartAudioLinked = false;
+      analogFpvLive = false;
+      servoPowered = false;
+      servoSignalLinked = false;
+      servoActive = false;
+      for (const ms of motorStatuses) {
+        ms.spinning = false;
       }
     }
   }
@@ -1436,35 +1656,19 @@ export function simulateCircuit(
     }
   }
 
-  let estimatedCurrentAmps = 0;
-  if (powered) {
-    if (smokeStopperTripped) {
-      estimatedCurrentAmps = 1.0;
-    } else if (magicSmoke) {
-      estimatedCurrentAmps = 48.5;
-    } else if (escPowered) {
-      estimatedCurrentAmps = 0.18;
-      if (fcPowered) estimatedCurrentAmps += 0.22;
-      if (elrsPowered) estimatedCurrentAmps += 0.08;
-      if (gpsPowered) estimatedCurrentAmps += 0.09;
-      if (cameraPowered) estimatedCurrentAmps += 0.14;
-      if (vtxPowered) estimatedCurrentAmps += 0.38;
-      if (servoActive) estimatedCurrentAmps += 0.18;
-      const perMotorAmps = 0.45 + (txThrottlePct / 100) * 2.8;
-      estimatedCurrentAmps += motorStatuses.filter((m) => m.spinning).length * perMotorAmps;
-    }
-  }
-
   return {
     powered,
+    packCells,
     smokeStopperEnabled,
+    smokeStopperMode,
     smokeStopperTripped,
     magicSmoke,
-    batteryVoltage: powered ? (smokeStopperTripped ? 0 : BATTERY_FULL_VOLTS) : 0,
+    batteryVoltage: powered ? (smokeStopperTripped ? 0 : packVolts) : 0,
     estimatedCurrentAmps: Number(estimatedCurrentAmps.toFixed(2)),
     faults,
     subsystems: {
       batteryAttached,
+      capacitorFiltered,
       escPowered,
       fcPowered,
       bec5vActive,
@@ -1490,6 +1694,11 @@ export function simulateCircuit(
       servoPowered,
       servoSignalLinked,
       servoActive,
+      bfPortsReady,
+      bfReceiverReady,
+      bfMotorsAligned,
+      bfModesReady,
+      bfConfigComplete,
       readyForBenchHover,
     },
     damagedComponents: Array.from(damagedSet),

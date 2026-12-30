@@ -1,6 +1,6 @@
-import type { ComponentId, SimulationReport, Wire } from '../sim/types';
+import type { ComponentId, PackCells, SimulationReport, Wire } from '../sim/types';
 
-/* Game — Exercise definitions, difficulty tiers, star scoring, and 18-item Bench Shop catalog
+/* Game — Exercise definitions, difficulty tiers, blind certification exams, star scoring, and 18-item Bench Shop catalog
    Edit coin rewards, difficulty tier order, or pre-placed fault wires here.
    Every objective evaluates directly against SimulationReport so UI checklists
    and real-world electrical pass criteria stay strictly in sync. */
@@ -10,6 +10,7 @@ export type LevelDifficulty =
   | 'intermediate'
   | 'advanced'
   | 'expert'
+  | 'exam'
   | 'reference'
   | 'sandbox';
 
@@ -21,8 +22,9 @@ export const DIFFICULTY_META: Record<
   intermediate: { label: 'Intermediate', badgeClass: 'tier-intermediate', order: 2 },
   advanced: { label: 'Advanced', badgeClass: 'tier-advanced', order: 3 },
   expert: { label: 'Expert', badgeClass: 'tier-expert', order: 4 },
-  reference: { label: 'Reference', badgeClass: 'tier-reference', order: 5 },
-  sandbox: { label: 'Sandbox', badgeClass: 'tier-sandbox', order: 6 },
+  exam: { label: 'Exam', badgeClass: 'tier-exam', order: 5 },
+  reference: { label: 'Reference', badgeClass: 'tier-reference', order: 6 },
+  sandbox: { label: 'Sandbox', badgeClass: 'tier-sandbox', order: 7 },
 };
 
 export interface ObjectiveCheck {
@@ -60,6 +62,11 @@ export interface LevelDef {
   coinReward: number;
   isSandbox?: boolean;
   isReference?: boolean;
+  isExam?: boolean;
+  blindExam?: boolean;
+  defaultPackCells?: PackCells;
+  initialBetaflightUnconfigured?: boolean;
+  examPassScore?: number;
   visibleComponents: ComponentId[];
   starterWires: Wire[];
   evaluate: (report: SimulationReport, telemetry: LevelSessionTelemetry) => LevelEvaluation;
@@ -292,8 +299,11 @@ const BASE_MOTOR_WIRES: Wire[] = [
    Analog Camera, 5.8GHz VTX + SmartAudio, and 9g Servo for real-life assembly. */
 export const FULL_BUILD_REFERENCE_WIRES: Wire[] = [
   ...BASE_POWER_WIRES,
-  { id: 'ref_esc_tel', fromPadId: 'esc:tel', toPadId: 'fc:tel', color: 'blue', preplaced: true },
-  { id: 'ref_esc_curr', fromPadId: 'esc:curr', toPadId: 'fc:curr', color: 'white', preplaced: true },
+  // 1000µF 35V Low-ESR Electrolytic Filter Capacitor across ESC main battery pads
+  { id: 'ref_cap_pos', fromPadId: 'cap:pos', toPadId: 'esc:bat_pos', color: 'red', awg: 12, preplaced: true },
+  { id: 'ref_cap_neg', fromPadId: 'cap:neg', toPadId: 'esc:bat_neg', color: 'black', awg: 12, preplaced: true },
+  { id: 'ref_esc_tel', fromPadId: 'esc:tel', toPadId: 'fc:tel', color: 'blue', awg: 28, preplaced: true },
+  { id: 'ref_esc_curr', fromPadId: 'esc:curr', toPadId: 'fc:curr', color: 'white', awg: 28, preplaced: true },
   ...BASE_MOTOR_WIRES,
   // ELRS 2.4GHz Radio Receiver (crossed UART)
   { id: 'ref_elrs_5v', fromPadId: 'fc:5v_u1', toPadId: 'elrs:5v', color: 'red', preplaced: true },
@@ -323,8 +333,10 @@ export const FULL_BUILD_REFERENCE_WIRES: Wire[] = [
 ];
 
 export const FULL_BUILD_PINOUT_ROWS: ReferencePinoutRow[] = [
-  { subsystem: 'Main Power', fromPadId: 'battery:pos', toPadId: 'esc:bat_pos', wireColor: 'Red (12AWG)', note: '4S LiPo 16.8V (+)' },
-  { subsystem: 'Main Power', fromPadId: 'battery:neg', toPadId: 'esc:bat_neg', wireColor: 'Black (12AWG)', note: '4S LiPo GND (-)' },
+  { subsystem: 'Main Power', fromPadId: 'battery:pos', toPadId: 'esc:bat_pos', wireColor: 'Red (12AWG)', note: '4S/6S LiPo (+)' },
+  { subsystem: 'Main Power', fromPadId: 'battery:neg', toPadId: 'esc:bat_neg', wireColor: 'Black (12AWG)', note: '4S/6S LiPo GND (-)' },
+  { subsystem: 'Low-ESR Filter', fromPadId: 'cap:pos', toPadId: 'esc:bat_pos', wireColor: 'Red (12AWG)', note: '1000µF 35V CAP+ (required on 6S)' },
+  { subsystem: 'Low-ESR Filter', fromPadId: 'cap:neg', toPadId: 'esc:bat_neg', wireColor: 'Black (12AWG)', note: '1000µF 35V CAP− (white stripe)' },
   { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:vbat_out', toPadId: 'fc:vbat', wireColor: 'Red', note: 'VBAT power to FC' },
   { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:gnd_out', toPadId: 'fc:gnd', wireColor: 'Black', note: 'Common ESC/FC GND' },
   { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:sig_m1', toPadId: 'fc:m1', wireColor: 'Yellow', note: 'M1 Rear-Right (CW ↻)' },
@@ -1219,22 +1231,315 @@ export const LEVELS: LevelDef[] = [
     },
   },
 
+  /* ===================== BLIND CERTIFICATION EXAMS (Exam Mode) ===================== */
+  {
+    id: 'exam-1-blind-short',
+    number: 101,
+    difficulty: 'exam',
+    title: 'Blind Exam I: Short, Cap & AWG Audit',
+    subtitle: 'Faults Hidden! Diagnose with UNI-T UT136B+ Before Powering',
+    skillFocus: 'Blind Continuity Probing, Polarity & 12 AWG Power Safety',
+    briefing:
+      'BLIND CERTIFICATION EXAM: Red fault glows and the fault spoiler list are DISABLED! Inspect this 4S rig with your UNI-T UT136B+ (🔊 Continuity / ▶| Diode) and visual AWG check before plugging in power. Find & fix the hidden dead short, reversed 1000µF 35V capacitor, and undersized 28 AWG battery wire!',
+    realWorldTip:
+      'On a real workbench nothing glows red! Always beep-test BAT+/BAT- with a multimeter, check the white negative stripe on electrolytic capacitors, and verify thick 12 AWG silicone leads on XT60 power.',
+    coinReward: 400,
+    isExam: true,
+    blindExam: true,
+    defaultPackCells: 4,
+    examPassScore: 80,
+    visibleComponents: ['battery', 'cap', 'esc', 'fc', 'elrs'],
+    starterWires: [
+      // Hidden Fault 1: Undersized 28 AWG signal wire used on main LiPo positive!
+      { id: 'ex1_bat_pos', fromPadId: 'battery:pos', toPadId: 'esc:bat_pos', color: 'red', awg: 28, preplaced: true },
+      { id: 'ex1_bat_neg', fromPadId: 'battery:neg', toPadId: 'esc:bat_neg', color: 'black', awg: 12, preplaced: true },
+      // Hidden Fault 2: Direct dead short tucked across ESC power bus!
+      { id: 'ex1_short', fromPadId: 'esc:bat_pos', toPadId: 'esc:bat_neg', color: 'black', awg: 18, preplaced: true },
+      // Hidden Fault 3: Low-ESR 1000µF 35V Capacitor soldered backwards!
+      { id: 'ex1_cap_rev1', fromPadId: 'cap:pos', toPadId: 'esc:bat_neg', color: 'red', awg: 12, preplaced: true },
+      { id: 'ex1_cap_rev2', fromPadId: 'cap:neg', toPadId: 'esc:bat_pos', color: 'black', awg: 12, preplaced: true },
+      // Clean ESC -> FC & ELRS
+      { id: 'ex1_fc_v', fromPadId: 'esc:vbat_out', toPadId: 'fc:vbat', color: 'red', awg: 18, preplaced: true },
+      { id: 'ex1_fc_g', fromPadId: 'esc:gnd_out', toPadId: 'fc:gnd', color: 'black', awg: 18, preplaced: true },
+      { id: 'ex1_e5v', fromPadId: 'fc:5v_u1', toPadId: 'elrs:5v', color: 'red', awg: 28, preplaced: true },
+      { id: 'ex1_egnd', fromPadId: 'fc:gnd_u1', toPadId: 'elrs:gnd', color: 'black', awg: 28, preplaced: true },
+      { id: 'ex1_etx', fromPadId: 'fc:tx1', toPadId: 'elrs:rx', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex1_erx', fromPadId: 'fc:rx1', toPadId: 'elrs:tx', color: 'green', awg: 28, preplaced: true },
+    ],
+    evaluate: (report, telemetry) => {
+      const objectives: ObjectiveCheck[] = [
+        {
+          id: 'ex1_probe',
+          label: 'Verify power bus safely using UNI-T UT136B+ (before power ON)',
+          done: telemetry.continuityChecked,
+        },
+        {
+          id: 'ex1_cap',
+          label: 'Correct 1000µF 35V Capacitor polarity (CAP+ → BAT+, CAP− → BAT−)',
+          done: report.subsystems.capacitorFiltered,
+        },
+        {
+          id: 'ex1_zero_faults',
+          label: 'Eliminate dead short, polarity error & 28 AWG battery wire',
+          done: report.faults.length === 0,
+        },
+        {
+          id: 'ex1_boot',
+          label: 'Power ON cleanly (FC + ELRS live) with ZERO magic smoke',
+          done:
+            report.powered &&
+            !telemetry.hadMagicSmoke &&
+            report.faults.length === 0 &&
+            report.subsystems.fcPowered &&
+            report.subsystems.capacitorFiltered &&
+            report.subsystems.elrsLinked,
+        },
+      ];
+      const completed = objectives.every((o) => o.done);
+      const { stars, coinsEarned } = computeStarsAndCoins(completed, 400, telemetry);
+      return {
+        objectives,
+        completed,
+        stars,
+        coinsEarned,
+        summary: completed
+          ? 'BLIND EXAM I READY — Tap Submit Exam to record your official certification score!'
+          : 'Probe with UNI-T UT136B+, fix the hidden short, capacitor polarity, and 12 AWG battery lead.',
+      };
+    },
+  },
+  {
+    id: 'exam-2-blind-bf-motors',
+    number: 102,
+    difficulty: 'exam',
+    title: 'Blind Exam II: Betaflight & Motor Setup',
+    subtitle: 'Configure Ports, CRSF, Modes & Fix Reversed Motors in Firmware',
+    skillFocus: 'Betaflight Configurator Companion + Motor Direction Audit',
+    briefing:
+      'BLIND CERTIFICATION EXAM: Hardware is mostly wired, but Betaflight is unconfigured (wrong UARTs, SBUS instead of CRSF, ARM disabled) AND Motors M2 & M4 are spinning backwards from swapped phases! Open Betaflight Configurator (BF Config) to set Serial RX UART, CRSF, ARM mode, and software-reverse M2 & M4 (or resolder phases), then Bind TX & spin all 4 rotors cleanly!',
+    realWorldTip:
+      'In modern Betaflight 4.5+ / BLHeli_S, you do NOT need to desolder motor wires to reverse spin — simply flip the motor direction toggle in Betaflight Motors tab after checking physical spin with props off!',
+    coinReward: 500,
+    isExam: true,
+    blindExam: true,
+    defaultPackCells: 4,
+    initialBetaflightUnconfigured: true,
+    examPassScore: 80,
+    visibleComponents: ['battery', 'cap', 'esc', 'fc', 'elrs', 'motor1', 'motor2', 'motor3', 'motor4'],
+    starterWires: [
+      ...BASE_POWER_WIRES,
+      { id: 'ex2_cap_p', fromPadId: 'cap:pos', toPadId: 'esc:bat_pos', color: 'red', awg: 12, preplaced: true },
+      { id: 'ex2_cap_n', fromPadId: 'cap:neg', toPadId: 'esc:bat_neg', color: 'black', awg: 12, preplaced: true },
+      { id: 'ex2_s1', fromPadId: 'esc:sig_m1', toPadId: 'fc:m1', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex2_s2', fromPadId: 'esc:sig_m2', toPadId: 'fc:m2', color: 'green', awg: 28, preplaced: true },
+      { id: 'ex2_s3', fromPadId: 'esc:sig_m3', toPadId: 'fc:m3', color: 'blue', awg: 28, preplaced: true },
+      { id: 'ex2_s4', fromPadId: 'esc:sig_m4', toPadId: 'fc:m4', color: 'white', awg: 28, preplaced: true },
+      // M1 normal
+      { id: 'ex2_m1a', fromPadId: 'motor1:a', toPadId: 'esc:m1_a', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m1b', fromPadId: 'motor1:b', toPadId: 'esc:m1_b', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m1c', fromPadId: 'motor1:c', toPadId: 'esc:m1_c', color: 'orange', awg: 18, preplaced: true },
+      // M2 physically swapped A <-> B (spins reversed until fixed in Betaflight Motors or resoldered!)
+      { id: 'ex2_m2a', fromPadId: 'motor2:a', toPadId: 'esc:m2_b', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m2b', fromPadId: 'motor2:b', toPadId: 'esc:m2_a', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m2c', fromPadId: 'motor2:c', toPadId: 'esc:m2_c', color: 'orange', awg: 18, preplaced: true },
+      // M3 normal
+      { id: 'ex2_m3a', fromPadId: 'motor3:a', toPadId: 'esc:m3_a', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m3b', fromPadId: 'motor3:b', toPadId: 'esc:m3_b', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m3c', fromPadId: 'motor3:c', toPadId: 'esc:m3_c', color: 'orange', awg: 18, preplaced: true },
+      // M4 physically swapped B <-> C (spins reversed!)
+      { id: 'ex2_m4a', fromPadId: 'motor4:a', toPadId: 'esc:m4_a', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m4b', fromPadId: 'motor4:b', toPadId: 'esc:m4_c', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex2_m4c', fromPadId: 'motor4:c', toPadId: 'esc:m4_b', color: 'orange', awg: 18, preplaced: true },
+      // ELRS cleanly wired
+      { id: 'ex2_e5v', fromPadId: 'fc:5v_u1', toPadId: 'elrs:5v', color: 'red', awg: 28, preplaced: true },
+      { id: 'ex2_egnd', fromPadId: 'fc:gnd_u1', toPadId: 'elrs:gnd', color: 'black', awg: 28, preplaced: true },
+      { id: 'ex2_etx', fromPadId: 'fc:tx1', toPadId: 'elrs:rx', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex2_erx', fromPadId: 'fc:rx1', toPadId: 'elrs:tx', color: 'green', awg: 28, preplaced: true },
+    ],
+    evaluate: (report, telemetry) => {
+      const objectives: ObjectiveCheck[] = [
+        {
+          id: 'ex2_bf_ports_rx',
+          label: 'Betaflight: Set Serial RX UART & CRSF Protocol',
+          done: report.subsystems.bfPortsReady && report.subsystems.bfReceiverReady,
+        },
+        {
+          id: 'ex2_bf_motors',
+          label: 'Align all 4 motor spin directions (fix M2 & M4 in BF Motors)',
+          done: report.subsystems.motorsReadyCount === 4 && report.subsystems.bfMotorsAligned,
+        },
+        {
+          id: 'ex2_bf_arm',
+          label: 'Enable ARM (AUX1) in Betaflight Modes & Bind Radio TX',
+          done: report.subsystems.bfModesReady && report.subsystems.txBound,
+        },
+        {
+          id: 'ex2_spin',
+          label: 'Power ON cleanly with all 4 aligned rotors spinning',
+          done:
+            report.powered &&
+            !telemetry.hadMagicSmoke &&
+            report.faults.length === 0 &&
+            report.subsystems.bfConfigComplete &&
+            report.subsystems.txBound &&
+            report.subsystems.motors.every((m) => m.spinning && !m.directionReversed),
+        },
+      ];
+      const completed = objectives.every((o) => o.done);
+      const { stars, coinsEarned } = computeStarsAndCoins(completed, 500, telemetry);
+      return {
+        objectives,
+        completed,
+        stars,
+        coinsEarned,
+        summary: completed
+          ? 'BLIND EXAM II READY — Tap Submit Exam to earn your Betaflight Technician Certification!'
+          : 'Open BF Config to set Ports (Serial RX), CRSF Receiver, ARM Mode, and fix M2 & M4 spin directions.',
+      };
+    },
+  },
+  {
+    id: 'exam-3-pro-6s-cert',
+    number: 103,
+    difficulty: 'exam',
+    title: 'Blind Master Exam III: 6S Freestyle Cert',
+    subtitle: '25.2V 6S Pack + Missing Cap + Hidden Video/I2C/AWG + Betaflight',
+    skillFocus: 'Full-Stack 6S Bench Repair & Pro FPV Technician Certification',
+    briefing:
+      'FINAL MASTER BLIND EXAM (6S 25.2V): Fault highlights are OFF! Diagnose this 6S freestyle rig using UNI-T UT136B+, solder the missing 1000µF 35V Low-ESR capacitor (watch polarity!), catch the 9V-to-Camera lethal overvoltage, unswap CAM/VTX & GPS I2C, upgrade the thin 28 AWG motor lead, and finish Betaflight Ports (ELRS/GPS/VTX SA) + CRSF + ARM!',
+    realWorldTip:
+      '6S LiPo packs deliver 25.2V fully charged — active braking spikes exceed 35V without a Low-ESR 1000µF 35V capacitor soldered right on the ESC XT60 pads.',
+    coinReward: 750,
+    isExam: true,
+    blindExam: true,
+    defaultPackCells: 6,
+    initialBetaflightUnconfigured: true,
+    examPassScore: 80,
+    visibleComponents: [
+      'battery',
+      'cap',
+      'esc',
+      'fc',
+      'motor1',
+      'motor2',
+      'motor3',
+      'motor4',
+      'elrs',
+      'gps',
+      'camera',
+      'vtx',
+    ],
+    starterWires: [
+      // Clean 6S power bus (but Low-ESR Capacitor is NOT wired!)
+      { id: 'ex3_bp', fromPadId: 'battery:pos', toPadId: 'esc:bat_pos', color: 'red', awg: 12, preplaced: true },
+      { id: 'ex3_bn', fromPadId: 'battery:neg', toPadId: 'esc:bat_neg', color: 'black', awg: 12, preplaced: true },
+      { id: 'ex3_fv', fromPadId: 'esc:vbat_out', toPadId: 'fc:vbat', color: 'red', awg: 18, preplaced: true },
+      { id: 'ex3_fg', fromPadId: 'esc:gnd_out', toPadId: 'fc:gnd', color: 'black', awg: 18, preplaced: true },
+      { id: 'ex3_s1', fromPadId: 'esc:sig_m1', toPadId: 'fc:m1', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex3_s2', fromPadId: 'esc:sig_m2', toPadId: 'fc:m2', color: 'green', awg: 28, preplaced: true },
+      { id: 'ex3_s3', fromPadId: 'esc:sig_m3', toPadId: 'fc:m3', color: 'blue', awg: 28, preplaced: true },
+      { id: 'ex3_s4', fromPadId: 'esc:sig_m4', toPadId: 'fc:m4', color: 'white', awg: 28, preplaced: true },
+      // Hidden Fault: Motor 1 Phase A uses 28 AWG signal wire!
+      { id: 'ex3_m1a', fromPadId: 'motor1:a', toPadId: 'esc:m1_a', color: 'orange', awg: 28, preplaced: true },
+      { id: 'ex3_m1b', fromPadId: 'motor1:b', toPadId: 'esc:m1_b', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m1c', fromPadId: 'motor1:c', toPadId: 'esc:m1_c', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m2a', fromPadId: 'motor2:a', toPadId: 'esc:m2_a', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m2b', fromPadId: 'motor2:b', toPadId: 'esc:m2_b', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m2c', fromPadId: 'motor2:c', toPadId: 'esc:m2_c', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m3a', fromPadId: 'motor3:a', toPadId: 'esc:m3_a', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m3b', fromPadId: 'motor3:b', toPadId: 'esc:m3_b', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m3c', fromPadId: 'motor3:c', toPadId: 'esc:m3_c', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m4a', fromPadId: 'motor4:a', toPadId: 'esc:m4_a', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m4b', fromPadId: 'motor4:b', toPadId: 'esc:m4_b', color: 'orange', awg: 18, preplaced: true },
+      { id: 'ex3_m4c', fromPadId: 'motor4:c', toPadId: 'esc:m4_c', color: 'orange', awg: 18, preplaced: true },
+      // ELRS cleanly wired
+      { id: 'ex3_e5v', fromPadId: 'fc:5v_u1', toPadId: 'elrs:5v', color: 'red', awg: 28, preplaced: true },
+      { id: 'ex3_egnd', fromPadId: 'fc:gnd_u1', toPadId: 'elrs:gnd', color: 'black', awg: 28, preplaced: true },
+      { id: 'ex3_etx', fromPadId: 'fc:tx1', toPadId: 'elrs:rx', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex3_erx', fromPadId: 'fc:rx1', toPadId: 'elrs:tx', color: 'green', awg: 28, preplaced: true },
+      // GPS UART good, I2C Compass swapped!
+      { id: 'ex3_g5v', fromPadId: 'fc:5v_u2', toPadId: 'gps:5v', color: 'red', awg: 28, preplaced: true },
+      { id: 'ex3_ggnd', fromPadId: 'fc:gnd_u2', toPadId: 'gps:gnd', color: 'black', awg: 28, preplaced: true },
+      { id: 'ex3_gtx', fromPadId: 'fc:tx2', toPadId: 'gps:rx', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex3_grx', fromPadId: 'fc:rx2', toPadId: 'gps:tx', color: 'green', awg: 28, preplaced: true },
+      { id: 'ex3_sda_bad', fromPadId: 'fc:sda', toPadId: 'gps:scl', color: 'blue', awg: 28, preplaced: true },
+      { id: 'ex3_scl_bad', fromPadId: 'fc:scl', toPadId: 'gps:sda', color: 'white', awg: 28, preplaced: true },
+      // Hidden Fault: Camera powered from 9V + CAM/VTX video swapped!
+      { id: 'ex3_cam_9v', fromPadId: 'fc:9v', toPadId: 'camera:5v', color: 'red', awg: 28, preplaced: true },
+      { id: 'ex3_cam_gnd', fromPadId: 'fc:gnd_cam', toPadId: 'camera:gnd', color: 'black', awg: 28, preplaced: true },
+      { id: 'ex3_cam_vid', fromPadId: 'fc:vtx', toPadId: 'camera:vid', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex3_vtx_9v', fromPadId: 'fc:9v', toPadId: 'vtx:vcc', color: 'red', awg: 28, preplaced: true },
+      { id: 'ex3_vtx_gnd', fromPadId: 'fc:gnd_vtx', toPadId: 'vtx:gnd', color: 'black', awg: 28, preplaced: true },
+      { id: 'ex3_vtx_vid', fromPadId: 'fc:cam', toPadId: 'vtx:vid', color: 'yellow', awg: 28, preplaced: true },
+      { id: 'ex3_vtx_sa', fromPadId: 'fc:tx_vtx', toPadId: 'vtx:sa', color: 'green', awg: 28, preplaced: true },
+    ],
+    evaluate: (report, telemetry) => {
+      const objectives: ObjectiveCheck[] = [
+        {
+          id: 'ex3_6s_cap',
+          label: 'Install 1000µF 35V Low-ESR Capacitor on 6S (25.2V) ESC bus',
+          done: report.packCells === 6 && report.subsystems.capacitorFiltered,
+        },
+        {
+          id: 'ex3_hw_repairs',
+          label: 'Fix 9V Camera overvoltage, CAM/VTX swap, I2C swap & M1 18 AWG',
+          done:
+            report.faults.length === 0 &&
+            report.subsystems.analogFpvLive &&
+            report.subsystems.vtxSmartAudioLinked &&
+            report.subsystems.compassLinked,
+        },
+        {
+          id: 'ex3_bf_all',
+          label: 'Configure Betaflight Ports (ELRS/GPS/VTX SA), CRSF & ARM',
+          done: report.subsystems.bfConfigComplete,
+        },
+        {
+          id: 'ex3_live_6s',
+          label: 'Power ON 6S cleanly with zero faults & zero magic smoke',
+          done:
+            report.powered &&
+            report.packCells === 6 &&
+            !telemetry.hadMagicSmoke &&
+            report.faults.length === 0 &&
+            report.subsystems.capacitorFiltered &&
+            report.subsystems.readyForBenchHover &&
+            report.subsystems.analogFpvLive &&
+            report.subsystems.vtxSmartAudioLinked &&
+            report.subsystems.bfConfigComplete,
+        },
+      ];
+      const completed = objectives.every((o) => o.done);
+      const { stars, coinsEarned } = computeStarsAndCoins(completed, 750, telemetry);
+      return {
+        objectives,
+        completed,
+        stars,
+        coinsEarned,
+        summary: completed
+          ? 'MASTER 6S EXAM READY — Tap Submit Exam to claim your Certified 6S FPV Technician badge!'
+          : 'Diagnose blindly with UT136B+, install 1000µF 35V Cap, repair wiring/AWG, and configure Betaflight.',
+      };
+    },
+  },
+
   /* ===================== UNLOCKABLE MASTER BUILD REFERENCE ===================== */
   {
     id: 'ref-full-build',
     number: 98,
     difficulty: 'reference',
     title: 'Full Connection Sample (Master Reference)',
-    subtitle: 'Complete Pre-Wired 12-Part Build + Pinout Chart for Real-Life Assembly',
+    subtitle: 'Complete Pre-Wired 13-Part Build + Pinout Chart for Real-Life Assembly',
     skillFocus: 'Real-World FPV Soldering & Build Blueprint',
     briefing:
-      'Congratulations on completing every exercise! This pre-wired 3D Master Reference shows all 12 subsystems wired to real-world specs (including ESC T/C, CW/CCW motors, ELRS, M10 GPS+I2C, Analog Cam, 5.8GHz VTX+SmartAudio, and 9g Servo). Switch FC/GPS boards anytime or open the Pinout Sheet while building your real drone!',
+      'Congratulations on completing every exercise! This pre-wired 3D Master Reference shows all 13 subsystems wired to real-world specs (including 1000µF 35V Cap, ESC T/C, CW/CCW motors, ELRS, M10 GPS+I2C, Analog Cam, 5.8GHz VTX+SmartAudio, and 9g Servo). Switch FC/GPS boards or 4S/6S anytime and open the Pinout Sheet while building your real drone!',
     realWorldTip:
       'Switch between SpeedyBee F405 V4, F405 WING APP, TBS Lucid H7 Wing, HGLRC M100, and Walksnail WS-M181 to inspect exact real-world pinouts in 3D or in the Master Pinout Table.',
     coinReward: 0,
     isReference: true,
     visibleComponents: [
       'battery',
+      'cap',
       'esc',
       'fc',
       'motor1',
@@ -1252,9 +1557,10 @@ export const LEVELS: LevelDef[] = [
       const objectives: ObjectiveCheck[] = [
         {
           id: 'ref_pwr',
-          label: 'Power Bus + 8-Pin ESC Harness (V, G, S1–S4, T, C)',
+          label: 'Power Bus + 1000µF Cap + 8-Pin ESC Harness (V, G, S1–S4, T, C)',
           done:
             report.subsystems.fcPowered &&
+            report.subsystems.capacitorFiltered &&
             report.subsystems.escSignalsReady &&
             report.subsystems.escTelemetryLinked &&
             report.subsystems.currentSensorLinked,
@@ -1297,16 +1603,17 @@ export const LEVELS: LevelDef[] = [
     number: 99,
     difficulty: 'sandbox',
     title: 'Free-Build Sandbox Bench',
-    subtitle: 'All 12 Components Unlocked — Experiment & Test Faults Freely',
+    subtitle: 'All 13 Components Unlocked — Experiment with 4S/6S, Cap, AWG & Betaflight',
     skillFocus: 'Open Engineering & Fault Lab',
     briefing:
-      'All 12 FPV components are on your bench (LiPo, 55A ESC, FC, 4× Motors, ELRS, M10 GPS, 1200TVL Camera, 5.8GHz TX800 VTX, and 9g PWM Servo). Wire freely, switch FCs/GPS, or test Smoke Stopper trips!',
+      'All 13 FPV components are on your bench (4S/6S LiPo, 1000µF 35V Low-ESR Cap, 55A ESC, FC, 4× Motors, ELRS, M10 GPS, 1200TVL Camera, 5.8GHz TX800 VTX, and 9g PWM Servo). Wire freely, switch FCs/GPS/6S, use the UT136B+ multimeter, or test 1A/2A Smoke Stopper trips!',
     realWorldTip:
-      'Try deliberately wiring a short or 9V-to-Camera fault with Smoke Stopper ON vs. OFF to see how a current limiter saves real hardware.',
+      'Try switching to 6S (25.2V) without the 1000µF capacitor, or testing 1A vs. 2A Smoke Stopper limits while spinning motors!',
     coinReward: 0,
     isSandbox: true,
     visibleComponents: [
       'battery',
+      'cap',
       'esc',
       'fc',
       'motor1',
@@ -1324,7 +1631,7 @@ export const LEVELS: LevelDef[] = [
       const objectives: ObjectiveCheck[] = [
         {
           id: 'sb_esc',
-          label: 'Power Bus (LiPo → ESC → FC)',
+          label: 'Power Bus (LiPo → ESC → FC) + 1000µF Cap',
           done: report.subsystems.batteryAttached && report.subsystems.fcPowered,
         },
         {
@@ -1351,7 +1658,7 @@ export const LEVELS: LevelDef[] = [
         completed: false,
         stars: 0,
         coinsEarned: 0,
-        summary: 'Sandbox Bench — experiment freely with all 12 FPV components!',
+        summary: 'Sandbox Bench — experiment freely with all 13 FPV components!',
       };
     },
   },
