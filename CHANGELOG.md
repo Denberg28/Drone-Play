@@ -2,6 +2,17 @@
 
 All notable changes to **Drone Play** are documented in this file.
 
+## [0.3.1-mvp] - 2026-12-30 (Test Candidate)
+
+### Changed — Flush PCB Copper Pads & Photo-Accurate SpeedyBee F405 V4 / BLS 55A Layouts
+- **Flush Wafer-Thin ENIG Solder Pads:** Lowered all solder pads across FC, ESC, ELRS, GPS, and LiPo flush onto their PCB surfaces (`0.012` tall rectangular ENIG pads instead of raised `0.06` cylinders) so printed silkscreen markings stay 100% readable from any oblique or top-down camera angle.
+- **Photo-Accurate SpeedyBee F405 V4 Top & Rear Layout:**
+  - Full 10-pad top outer row (`5V · G · CAM · CC · R5 · 3V3 · G · 4V5 · R2 · T2`) and 10-pad top inner row (`R3 · T3 · G · M5 · M6 · M7 · M8 · TEL · S9 · SBUS`).
+  - Full 11-pad bottom inner row (`SDA · SCL · 5V · G · LED · 5V · BAT · G · 5V · BZ+ · BZ-`) and 10-pad bottom outer row (`4V5 · G · T6 · R6 · 9V · G · VTX · T1 · R1 · SBUS`).
+  - Rear 8-pin JST-SH ESC connector (`T · C · M4 · M3 · M2 · M1 · V · G`) aligned 1-to-1 straight above the BLS 55A ESC, plus authentic low-profile STM32F405 MCU, Bluetooth chip/antenna, `100` BEC inductor, BOOT button, USB-C on right edge, and `SpeedyBee` / `F405 V4` / `▲` markings.
+- **Photo-Accurate SpeedyBee BLS 55A 4-in-1 ESC:**
+  - Low-profile gunmetal aluminum heatsink (`55A · 4in1 · SpeedyBee`), 4 yellow mounting grommets with corner numbers (`4 · 2 · 3 · 1`), top 8-pin JST-SH harness (`T · C · S4 · S3 · S2 · S1 · + · -`), flush rectangular edge motor pads (`M1–M4`), and unobstructed bottom `BAT-` / `BAT+` pads with `(-)` / `(+)` polarity marks.
+
 ## [0.3.0-mvp] - 2026-12-30 (Test Candidate)
 
 ### Changed — Full Schematic Audit Fixes
