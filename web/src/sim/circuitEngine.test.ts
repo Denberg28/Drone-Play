@@ -318,4 +318,93 @@ describe('Drone Play Circuit & Fault Engine', () => {
     expect(bad.faults.some((f) => f.code === 'SIGNAL_MISMATCH' && f.affectedComponents.includes('servo'))).toBe(true);
     expect(bad.subsystems.servoActive).toBe(false);
   });
+
+  it('supports all SpeedyBee F405 V4 & ESC pads (5V/G/M5-M8/T/C/D1-D4/3V3/BAT/SBUS) with accurate fault checks', () => {
+    // Servo powered from bottom-inner 5V + top-inner G + remapped M5 works cleanly!
+    const altServo: Wire[] = [
+      ...CLEAN_POWER_WIRES,
+      w('a5v', 'fc:5v_bot1', 'servo:5v'),
+      w('agnd', 'fc:gnd_top', 'servo:gnd'),
+      w('am5', 'fc:m5', 'servo:pwm'),
+    ];
+    const altRes = simulateCircuit(altServo, { powered: true, smokeStopperEnabled: true });
+    expect(altRes.faults).toHaveLength(0);
+    expect(altRes.subsystems.servoActive).toBe(true);
+
+    // Servo PWM wired to corner LED D1, ESC Telemetry T, or Current Sensor C emits specific SIGNAL_MISMATCH faults
+    for (const wrongPad of ['fc:led_d1', 'fc:led_d2', 'fc:led_d3', 'fc:led_d4', 'fc:tel', 'fc:curr']) {
+      const res = simulateCircuit(
+        [
+          ...CLEAN_POWER_WIRES,
+          w('s5', 'fc:5v_bot2', 'servo:5v'),
+          w('sg', 'fc:gnd_bot1', 'servo:gnd'),
+          w('sw', wrongPad, 'servo:pwm'),
+        ],
+        { powered: true, smokeStopperEnabled: true },
+      );
+      expect(res.faults.some((f) => f.code === 'SIGNAL_MISMATCH' && f.affectedPadIds.includes(wrongPad))).toBe(true);
+      expect(res.subsystems.servoActive).toBe(false);
+    }
+
+    // ESC Telemetry (T) & Current Sensor (C) work 1-to-1 and fault if swapped
+    const escTcOk = simulateCircuit(
+      [...CLEAN_POWER_WIRES, w('t', 'esc:tel', 'fc:tel'), w('c', 'esc:curr', 'fc:curr')],
+      { powered: true, smokeStopperEnabled: true },
+    );
+    expect(escTcOk.faults).toHaveLength(0);
+    expect(escTcOk.subsystems.escTelemetryLinked).toBe(true);
+    expect(escTcOk.subsystems.currentSensorLinked).toBe(true);
+
+    const escTcSwap = simulateCircuit(
+      [...CLEAN_POWER_WIRES, w('ts', 'esc:tel', 'fc:curr'), w('cs', 'esc:curr', 'fc:tel')],
+      { powered: true, smokeStopperEnabled: true },
+    );
+    expect(escTcSwap.faults.some((f) => f.code === 'SIGNAL_MISMATCH')).toBe(true);
+
+    // Bottom BAT pad carries 16.8V VBAT (overvoltage on 5V servo!) and 5V bridged to 3V3 is critical overvoltage
+    const batOv = simulateCircuit(
+      [...CLEAN_POWER_WIRES, w('bov', 'fc:bat_bot', 'servo:5v'), w('bg', 'fc:gnd_bot2', 'servo:gnd')],
+      { powered: true, smokeStopperEnabled: false },
+    );
+    expect(batOv.faults.some((f) => f.code === 'OVERVOLTAGE' && f.affectedComponents.includes('servo'))).toBe(true);
+    expect(batOv.magicSmoke).toBe(true);
+
+    const rail3v3Ov = simulateCircuit([...CLEAN_POWER_WIRES, w('r35', 'fc:5v_bot3', 'fc:3v3')], {
+      powered: true,
+      smokeStopperEnabled: true,
+    });
+    expect(rail3v3Ov.faults.some((f) => f.code === 'OVERVOLTAGE')).toBe(true);
+    expect(runContinuityCheck([...CLEAN_POWER_WIRES, w('r35', 'fc:5v_bot3', 'fc:3v3')]).passed).toBe(false);
+
+    // ELRS on inverted SBUS triggers UART error
+    const elrsSbus = simulateCircuit(
+      [
+        ...CLEAN_POWER_WIRES,
+        w('e5', 'fc:5v_u1', 'elrs:5v'),
+        w('eg', 'fc:gnd_u1', 'elrs:gnd'),
+        w('es', 'fc:sbus_top', 'elrs:rx'),
+      ],
+      { powered: true, smokeStopperEnabled: true },
+    );
+    expect(elrsSbus.faults.some((f) => f.code === 'UART_CROSSOVER_ERROR')).toBe(true);
+  });
+
+  it('tracks RC Radio Transmitter bind/arm/throttle state and increases current draw with throttle', () => {
+    const idleReport = simulateCircuit(CLEAN_FULL_QUAD_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      txState: { bound: true, armed: false, throttlePct: 0 },
+    });
+    expect(idleReport.subsystems.txBound).toBe(true);
+    expect(idleReport.subsystems.txArmed).toBe(false);
+
+    const armedReport = simulateCircuit(CLEAN_FULL_QUAD_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      txState: { bound: true, armed: true, throttlePct: 60 },
+    });
+    expect(armedReport.subsystems.txBound).toBe(true);
+    expect(armedReport.subsystems.txArmed).toBe(true);
+    expect(armedReport.estimatedCurrentAmps).toBeGreaterThan(idleReport.estimatedCurrentAmps);
+  });
 });

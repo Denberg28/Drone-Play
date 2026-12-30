@@ -8,6 +8,7 @@ import {
   getEffectivePadLocalPos,
   GPS_MODULE_PROFILES,
   HARDWARE_CATALOG,
+  isPadPresentOnActiveBoard,
   PAD_BY_ID,
   STACK_HOLE_OFFSET,
   WIRE_COLOR_HEX,
@@ -26,11 +27,10 @@ import type {
 /* 3D — Interactive FPV Drone Workbench Renderer (Three.js)
    Supports:
    - Vertical Spine Spread layout & aligned 30.5×30.5mm M3 Stacked 5-inch Quadcopter View
-   - Dynamic real-world FC/GPS profiles (SpeedyBee F405 V4 w/ corner LED pads D1–D4,
-     F405 WING APP, TBS Lucid H743 Wing; HGLRC M100-5883 & Walksnail WS-M181)
+   - Dynamic real-world FC/GPS profiles with 100% interactive solder pads (zero dead pads)
    - Analog FPV Camera + 5.8GHz VTX + animated 9g PWM Micro Servo
-   - Tap-to-Route multi-waypoint 3D silicone wires (CatmullRomCurve3)
-   - Motor rotation + spark/smoke fault visualizations + z-fighting-free silkscreens. */
+   - Crisp 3D CW/CCW motor rotation indicator rings + throttle-responsive rotor spin
+   - Tap-to-Route multi-waypoint 3D silicone wires (CatmullRomCurve3). */
 
 export type ViewLayout = 'spread' | 'stack';
 export type BenchToolMode = 'wire' | 'cut' | 'probe';
@@ -90,6 +90,8 @@ export class DroneWorkbench3D {
   private componentBodyGroups = new Map<ComponentId, THREE.Group>();
   private componentTargets = new Map<ComponentId, THREE.Vector3>();
   private motorRotors = new Map<ComponentId, THREE.Group>();
+  private motorDirRings = new Map<ComponentId, { mesh: THREE.Mesh; dir: 'CW' | 'CCW'; state: string }>();
+  private throttleSpinMultiplier = 1.0;
   private motorBellMaterials: THREE.MeshStandardMaterial[] = [];
   private standoffMaterials: THREE.MeshStandardMaterial[] = [];
   private grommetMaterials: THREE.MeshStandardMaterial[] = [];
@@ -267,7 +269,7 @@ export class DroneWorkbench3D {
 
     ctx.fillStyle = labelColor;
     ctx.font = 'bold 18px monospace';
-    ctx.fillText('DRONE PLAY · FPV SCHEMATIC SHEET', 64, 80);
+    ctx.fillText('DRONE BUILD · FPV SCHEMATIC SHEET', 64, 80);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 4;
@@ -476,15 +478,13 @@ export class DroneWorkbench3D {
       title.position.set(0, topY + 0.048, -0.08);
       group.add(title);
 
-      // Top 8-pin white JST-SH ESC connector outline beneath flush gold pin pads (-0.98..+0.98, 1:1 with FC)
+      // Top 8-pin white JST-SH ESC connector outline beneath all 8 interactive flush gold pin pads (-0.98..+0.98)
       const jstBase = new THREE.Mesh(
         new THREE.BoxGeometry(2.3, 0.004, 0.34),
         new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 }),
       );
       jstBase.position.set(0, topY + 0.002, -1.8);
       group.add(jstBase);
-      this.addDecorativeFlatPad(group, -0.98, topY, -1.8, 'T', 0.24, '#cbd5e1', 0.17);
-      this.addDecorativeFlatPad(group, -0.7, topY, -1.8, 'C', 0.24, '#cbd5e1', 0.17);
 
       // Bottom XT60 polarity silkscreen marks matching BLS 55A photo
       const negMark = this.createFlatSilkscreenPlane('(-)', '#cbd5e1', 0.34, 0.18);
@@ -563,81 +563,16 @@ export class DroneWorkbench3D {
 
       if (profile.id === 'speedybee_f405_v4') {
         // Photo-accurate SpeedyBee F405 V4 top face (30.5×30.5mm M3 stack @ ±1.65)
-        const cols10 = [-1.26, -0.98, -0.7, -0.42, -0.14, 0.14, 0.42, 0.7, 0.98, 1.26];
-        const cols11 = [-1.3, -1.04, -0.78, -0.52, -0.26, 0, 0.26, 0.52, 0.78, 1.04, 1.3];
+        // All 53 solder pads (including corner LEDs D1–D4, T/C, 5V/G/BAT, M5–M8, S9, BZ+/BZ-, SBUS)
+        // are interactive PadVisuals built from HARDWARE_CATALOG — zero decorative dead pads.
 
-        // 0. Corner RGB LED strip pads beside ALL 4 screw holes (D4, D2, D3, D1 — exact Photo 2!)
-        const cornerLedMat = new THREE.MeshStandardMaterial({
-          color: '#d4af37',
-          roughness: 0.25,
-          metalness: 0.85,
-        });
-        const cornerGroups: Array<{
-          label: string;
-          lx: number;
-          lz: number;
-          pads: Array<[number, number]>;
-        }> = [
-          // Top-Left corner (D4 · 5V · G)
-          { label: 'D4', lx: -1.68, lz: -2.04, pads: [[-1.96, -1.96], [-2.08, -1.72], [-1.72, -2.05]] },
-          // Top-Right corner (G · 5V · D2)
-          { label: 'D2', lx: 1.68, lz: -2.04, pads: [[1.96, -1.96], [2.08, -1.72], [1.72, -2.05]] },
-          // Bottom-Left corner (D3 · 5V · G)
-          { label: 'D3', lx: -1.68, lz: 2.04, pads: [[-1.96, 1.96], [-2.08, 1.72], [-1.72, 2.05]] },
-          // Bottom-Right corner (D1 · 5V · G)
-          { label: 'D1', lx: 1.68, lz: 2.04, pads: [[1.96, 1.96], [2.08, 1.72], [1.72, 2.05]] },
-        ];
-        for (const cg of cornerGroups) {
-          for (const [px, pz] of cg.pads) {
-            const cpad = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.01, 0.11), cornerLedMat);
-            cpad.position.set(px, topY + 0.005, pz);
-            group.add(cpad);
-          }
-          const ctag = this.createFlatSilkscreenPlane(cg.label, '#fde68a', 0.3, 0.14);
-          ctag.position.set(cg.lx, topY + 0.014, cg.lz);
-          group.add(ctag);
-        }
-
-        // 1. Top outer row decorative cols 3–5 (CC R5 3V3); cols 0–2 (5V G CAM) & 6–9 (G 4V5 R2 T2) are interactive!
-        this.addDecorativeFlatPad(group, cols10[3], topY, -1.86, 'CC', 0.23, '#cbd5e1', 0.17);
-        this.addDecorativeFlatPad(group, cols10[4], topY, -1.86, 'R5', 0.23, '#cbd5e1', 0.17);
-        this.addDecorativeFlatPad(group, cols10[5], topY, -1.86, '3V3', 0.23, '#cbd5e1', 0.17);
-
-        // 2. Top inner row decorative cols 0–7 & 9 (R3 T3 G M5 M6 M7 M8 TEL [S9 interactive!] SBUS)
-        const topInnerMap: Array<[number, string]> = [
-          [0, 'R3'],
-          [1, 'T3'],
-          [2, 'G'],
-          [3, 'M5'],
-          [4, 'M6'],
-          [5, 'M7'],
-          [6, 'M8'],
-          [7, 'TEL'],
-          [9, 'SBUS'],
-        ];
-        for (const [colIdx, lbl] of topInnerMap) {
-          this.addDecorativeFlatPad(group, cols10[colIdx], topY, -1.38, lbl, 0.23, '#cbd5e1', 0.17);
-        }
-
-        // 3. Bottom inner row (cols 2–10 of 11-pad row: [SDA SCL interactive] 5V G LED 5V BAT G 5V BZ+ BZ-)
-        const botInnerLabels = ['5V', 'G', 'LED', '5V', 'BAT', 'G', '5V', 'BZ+', 'BZ-'];
-        for (let i = 0; i < botInnerLabels.length; i++) {
-          this.addDecorativeFlatPad(group, cols11[i + 2], topY, 0.84, botInnerLabels[i], -0.23, '#e2e8f0', 0.15);
-        }
-
-        // 4. Bottom outer row decorative cols 8–9 (R1 SBUS); cols 0–7 (4V5 G T6 R6 9V G VTX T1) are interactive!
-        this.addDecorativeFlatPad(group, cols10[8], topY, 1.34, 'R1', -0.23, '#cbd5e1', 0.17);
-        this.addDecorativeFlatPad(group, cols10[9], topY, 1.34, 'SBUS', -0.23, '#cbd5e1', 0.17);
-
-        // 5. Rear 8-pin ESC JST-SH connector outline (-0.98..+0.98, aligned 1:1 with BLS 55A ESC!)
+        // Rear 8-pin ESC JST-SH connector outline (-0.98..+0.98, aligned 1:1 with BLS 55A ESC!)
         const escPlug = new THREE.Mesh(
           new THREE.BoxGeometry(2.3, 0.004, 0.34),
           new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 }),
         );
         escPlug.position.set(0, topY + 0.002, 1.92);
         group.add(escPlug);
-        this.addDecorativeFlatPad(group, -0.98, topY, 1.92, 'T', -0.24, '#cbd5e1', 0.17);
-        this.addDecorativeFlatPad(group, -0.7, topY, 1.92, 'C', -0.24, '#cbd5e1', 0.17);
 
         // 6. Center low-profile authentic SMD components (never block silkscreen labels)
         const mcu = new THREE.Mesh(
@@ -1084,9 +1019,104 @@ export class DroneWorkbench3D {
     group.add(rotor);
     this.motorRotors.set(comp.id, rotor);
 
-    const motorLabel = this.createFlatSilkscreenPlane(comp.shortName, '#1f2937', 1.35, 0.36);
-    motorLabel.position.set(0, -0.5, 1.02);
+    // 3D Betaflight Props-In Rotation Indicator Ring (M1 CW ↻, M2 CCW ↺, M3 CCW ↺, M4 CW ↻)
+    const dir: 'CW' | 'CCW' =
+      comp.id === 'motor1' || comp.id === 'motor4' ? 'CW' : 'CCW';
+    const dirRingMat = new THREE.MeshBasicMaterial({
+      map: this.createMotorDirectionTexture(dir, 'idle'),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const dirRing = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 2.15), dirRingMat);
+    dirRing.rotation.x = -Math.PI / 2;
+    dirRing.position.set(0, -0.49, 0);
+    dirRing.renderOrder = 10;
+    group.add(dirRing);
+    this.motorDirRings.set(comp.id, { mesh: dirRing, dir, state: 'idle' });
+
+    const dirBadgeText = `${comp.shortName} · ${dir} ${dir === 'CW' ? '↻' : '↺'}`;
+    const motorLabel = this.createFlatSilkscreenPlane(
+      dirBadgeText,
+      dir === 'CW' ? '#b45309' : '#0369a1',
+      1.85,
+      0.34,
+    );
+    motorLabel.position.set(0, -0.49, 1.15);
     group.add(motorLabel);
+  }
+
+  private createMotorDirectionTexture(
+    dir: 'CW' | 'CCW',
+    state: 'idle' | 'spin' | 'fault',
+  ): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 512, 512);
+
+    const strokeColor =
+      state === 'fault'
+        ? '#dc2626'
+        : state === 'spin'
+          ? '#16a34a'
+          : dir === 'CW'
+            ? '#d97706'
+            : '#0284c7';
+
+    const cx = 256;
+    const cy = 256;
+    const r = 204;
+
+    ctx.strokeStyle = strokeColor;
+    ctx.fillStyle = strokeColor;
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'round';
+
+    // Draw two clean opposite curved directional arrows around the motor perimeter
+    const arcs: Array<[number, number]> =
+      dir === 'CW'
+        ? [
+            [-Math.PI * 0.72, -Math.PI * 0.16],
+            [Math.PI * 0.28, Math.PI * 0.84],
+          ]
+        : [
+            [-Math.PI * 0.28, -Math.PI * 0.84],
+            [Math.PI * 0.72, Math.PI * 0.16],
+          ];
+
+    for (const [startA, endA] of arcs) {
+      const anticlockwise = dir === 'CCW';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, startA, endA, anticlockwise);
+      ctx.stroke();
+
+      // Arrowhead at endA pointing along tangent
+      const ax = cx + Math.cos(endA) * r;
+      const ay = cy + Math.sin(endA) * r;
+      const tangent = endA + (anticlockwise ? -Math.PI / 2 : Math.PI / 2);
+      const headLen = 36;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(
+        ax - Math.cos(tangent - 0.5) * headLen,
+        ay - Math.sin(tangent - 0.5) * headLen,
+      );
+      ctx.lineTo(
+        ax - Math.cos(tangent + 0.5) * headLen,
+        ay - Math.sin(tangent + 0.5) * headLen,
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 4;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private createBoardSilkscreen(
@@ -1122,35 +1152,6 @@ export class DroneWorkbench3D {
     );
     plane.rotation.x = -Math.PI / 2;
     return plane;
-  }
-
-  /* 3D — Authentic Flat Printed PCB Silkscreen Markings
-     Draws crisp transparent-background silkscreen lettering laid flat directly on
-     the PCB surface beside each flush copper solder pad (never floating or blocked). */
-  private addDecorativeFlatPad(
-    group: THREE.Group,
-    x: number,
-    pcbTopY: number,
-    z: number,
-    label: string,
-    labelZOffset: number,
-    labelColor = '#cbd5e1',
-    padW = 0.2,
-  ): void {
-    const padMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(padW, 0.01, 0.22),
-      new THREE.MeshStandardMaterial({
-        color: '#c9a646',
-        roughness: 0.28,
-        metalness: 0.82,
-      }),
-    );
-    padMesh.position.set(x, pcbTopY + 0.005, z);
-    group.add(padMesh);
-
-    const txt = this.createFlatSilkscreenPlane(label, labelColor, 0.42, 0.17);
-    txt.position.set(x, pcbTopY + 0.013, z + labelZOffset);
-    group.add(txt);
   }
 
   private createSilkscreenTexture(text: string, fg: string): THREE.CanvasTexture {
@@ -1199,10 +1200,12 @@ export class DroneWorkbench3D {
     if (pad.role === 'BAT_POS' || pad.role === 'VBAT_IN' || pad.role === 'VBAT_OUT') return '#fca5a5';
     if (pad.role === 'PWR_9V_OUT' || pad.role === 'PWR_9V_IN') return '#fdba74';
     if (pad.role === 'PWR_5V_OUT' || pad.role === 'PWR_5V_IN') return '#fde047';
+    if (pad.role === 'PWR_3V3_OUT') return '#f9a8d4';
     if (pad.role === 'I2C_SDA' || pad.role === 'I2C_SCL') return '#93c5fd';
     if (pad.role === 'VIDEO_CAM_IN' || pad.role === 'VIDEO_CAM_OUT' || pad.role === 'VIDEO_VTX_OUT' || pad.role === 'VIDEO_VTX_IN') return '#fde68a';
-    if (pad.role === 'VTX_CONTROL') return '#86efac';
-    if (pad.role === 'SERVO_PWM_OUT' || pad.role === 'SERVO_PWM_IN') return '#fb923c';
+    if (pad.role === 'VTX_CONTROL' || pad.role === 'LED_STRIP') return '#86efac';
+    if (pad.role === 'SERVO_PWM_OUT' || pad.role === 'SERVO_PWM_IN' || pad.role === 'AUX_PWM_OUT') return '#fb923c';
+    if (pad.role === 'ESC_TELEM_IN' || pad.role === 'ESC_TELEM_OUT' || pad.role === 'CURRENT_SENS_IN' || pad.role === 'CURRENT_SENS_OUT') return '#a5f3fc';
     return '#ffffff';
   }
 
@@ -1231,6 +1234,10 @@ export class DroneWorkbench3D {
     }
     if (pad.componentId === 'fc') {
       if (this.hardware.fcBoardId === 'speedybee_f405_v4') {
+        if (pad.id === 'fc:led_d4') return { x: 0.28, y: 0.012, z: -0.09 };
+        if (pad.id === 'fc:led_d2') return { x: -0.28, y: 0.012, z: -0.09 };
+        if (pad.id === 'fc:led_d3') return { x: 0.28, y: 0.012, z: 0.09 };
+        if (pad.id === 'fc:led_d1') return { x: -0.28, y: 0.012, z: 0.09 };
         if (localPos.z <= -1.2) return { x: 0, y: 0.01, z: 0.23 };
         if (localPos.z >= 1.7) return { x: 0, y: 0.01, z: -0.24 };
         return { x: 0, y: 0.01, z: -0.23 };
@@ -1248,6 +1255,7 @@ export class DroneWorkbench3D {
     const group = new THREE.Group();
     const pos = getEffectivePadLocalPos(pad.id, this.hardware);
     group.position.set(pos.x, pos.y, pos.z);
+    group.visible = isPadPresentOnActiveBoard(pad.id, this.hardware);
 
     const metalMat = new THREE.MeshStandardMaterial({
       color:
@@ -1270,6 +1278,13 @@ export class DroneWorkbench3D {
       pad.id === 'esc:bat_pos' ||
       pad.id === 'esc:bat_neg';
     const isEscEdgeMotor = pad.componentId === 'esc' && pad.role === 'MOTOR_PHASE_ESC';
+    const isCornerLed =
+      pad.id === 'fc:led_d1' ||
+      pad.id === 'fc:led_d2' ||
+      pad.id === 'fc:led_d3' ||
+      pad.id === 'fc:led_d4';
+    const isDenseBottomInner =
+      pad.componentId === 'fc' && Math.abs(pos.z - 0.84) < 0.05;
 
     // Wafer-thin flush ENIG gold copper pads (0.012 tall) so pads NEVER block PCB silkscreen markings!
     let padGeo: THREE.BufferGeometry;
@@ -1279,13 +1294,17 @@ export class DroneWorkbench3D {
       padGeo = new THREE.BoxGeometry(0.28, 0.012, 0.22);
     } else if (pad.componentId.startsWith('motor')) {
       padGeo = new THREE.BoxGeometry(0.22, 0.014, 0.18);
+    } else if (isCornerLed) {
+      padGeo = new THREE.BoxGeometry(0.15, 0.012, 0.15);
+    } else if (isDenseBottomInner) {
+      padGeo = new THREE.BoxGeometry(0.15, 0.012, 0.2);
     } else {
       padGeo = new THREE.BoxGeometry(0.17, 0.012, 0.21);
     }
     const metalMesh = new THREE.Mesh(padGeo, metalMat);
     group.add(metalMesh);
 
-    const ringRadius = isHeavyPower ? 0.25 : 0.125;
+    const ringRadius = isHeavyPower ? 0.25 : isCornerLed ? 0.105 : 0.12;
     const ringMat = new THREE.MeshBasicMaterial({
       color: '#217346',
       side: THREE.DoubleSide,
@@ -1297,16 +1316,21 @@ export class DroneWorkbench3D {
       polygonOffsetUnits: -2,
     });
     const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(ringRadius + 0.02, ringRadius + 0.08, 20),
+      new THREE.RingGeometry(ringRadius + 0.015, ringRadius + 0.065, 20),
       ringMat,
     );
     ringMesh.rotation.x = -Math.PI / 2;
     ringMesh.position.y = 0.011;
     group.add(ringMesh);
 
-    // Invisible tap target stays comfortably sized for mobile fingers while copper pad sits flush
+    // Crisp non-overlapping invisible tap targets tuned to exact 0.26–0.28 pitch rows
+    const hitRadius = isHeavyPower
+      ? 0.34
+      : pad.componentId === 'fc' || (pad.componentId === 'esc' && !isEscEdgeMotor)
+        ? 0.125
+        : 0.2;
     const hitMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(isHeavyPower ? 0.34 : 0.21, 8, 8),
+      new THREE.SphereGeometry(hitRadius, 8, 8),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     hitMesh.userData = { padId: pad.id };
@@ -1316,8 +1340,8 @@ export class DroneWorkbench3D {
     const labelMesh = this.createFlatSilkscreenPlane(
       label,
       this.getPadSilkscreenColor(pad),
-      isHeavyPower ? 0.62 : 0.4,
-      isHeavyPower ? 0.21 : 0.17,
+      isHeavyPower ? 0.62 : isCornerLed ? 0.3 : 0.38,
+      isHeavyPower ? 0.21 : isCornerLed ? 0.14 : 0.16,
     );
     const off = this.getPadSilkscreenOffset(pad, pos);
     labelMesh.position.set(off.x, off.y, off.z);
@@ -1342,9 +1366,13 @@ export class DroneWorkbench3D {
       this.componentBodyGroups.set(compId, newBody);
     }
 
-    // Update pad positions & flat on-board PCB silkscreen markings for FC and GPS
+    // Update pad positions, board-specific visibility & flat PCB silkscreen markings for FC and GPS
     for (const pv of this.padVisuals.values()) {
       if (pv.pad.componentId !== 'fc' && pv.pad.componentId !== 'gps') continue;
+      const present = isPadPresentOnActiveBoard(pv.pad.id, this.hardware);
+      pv.group.visible = present;
+      if (!present) continue;
+
       const newPos = getEffectivePadLocalPos(pv.pad.id, this.hardware);
       pv.group.position.set(newPos.x, newPos.y, newPos.z);
 
@@ -1412,6 +1440,14 @@ export class DroneWorkbench3D {
   setServoControl(sweepEnabled: boolean, manualAngleDeg = 0): void {
     this.servoSweepEnabled = sweepEnabled;
     this.servoManualAngleDeg = manualAngleDeg;
+  }
+
+  setRadioThrottleSpeed(throttlePct: number, armed: boolean): void {
+    if (!armed) {
+      this.throttleSpinMultiplier = 1.0;
+      return;
+    }
+    this.throttleSpinMultiplier = 0.7 + (Math.max(0, Math.min(100, throttlePct)) / 100) * 1.9;
   }
 
   setToolMode(mode: BenchToolMode): void {
@@ -1645,6 +1681,24 @@ export class DroneWorkbench3D {
     setLed('cam_pwr', report.subsystems.cameraVideoLinked);
     setLed('vtx_tx', report.subsystems.vtxPowered);
     setLed('servo_pwr', report.subsystems.servoActive);
+
+    // Sync 3D CW/CCW motor rotation ring status colors (idle / live green spin / red fault)
+    for (const ms of report.subsystems.motors) {
+      const entry = this.motorDirRings.get(ms.componentId);
+      if (!entry) continue;
+      const nextState: 'idle' | 'spin' | 'fault' = ms.faulted
+        ? 'fault'
+        : ms.spinning
+          ? 'spin'
+          : 'idle';
+      if (entry.state !== nextState) {
+        entry.state = nextState;
+        const mat = entry.mesh.material as THREE.MeshBasicMaterial;
+        if (mat.map) mat.map.dispose();
+        mat.map = this.createMotorDirectionTexture(entry.dir, nextState);
+        mat.needsUpdate = true;
+      }
+    }
   }
 
   /* 3D — Pointer / Touch Raycasting & Tap-to-Route Bench Waypoints */
@@ -1729,7 +1783,8 @@ export class DroneWorkbench3D {
     const activePadHits = this.padHitMeshes.filter((m) => {
       const padId = m.userData.padId as string;
       const pad = PAD_BY_ID[padId];
-      return pad && this.visibleComponents.has(pad.componentId);
+      const pv = this.padVisuals.get(padId);
+      return Boolean(pad && pv && pv.group.visible && this.visibleComponents.has(pad.componentId));
     });
 
     if (this.toolMode === 'cut') {
@@ -1819,7 +1874,7 @@ export class DroneWorkbench3D {
       const rotor = this.motorRotors.get(ms.componentId);
       if (!rotor) continue;
       const dir = ms.expectedDirection === 'CW' ? -1 : 1;
-      rotor.rotation.y += dir * dt * 22;
+      rotor.rotation.y += dir * dt * 22 * this.throttleSpinMultiplier;
     }
   }
 

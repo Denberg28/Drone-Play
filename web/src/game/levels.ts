@@ -5,7 +5,13 @@ import type { ComponentId, SimulationReport, Wire } from '../sim/types';
    Every objective evaluates directly against SimulationReport so UI checklists
    and real-world electrical pass criteria stay strictly in sync. */
 
-export type LevelDifficulty = 'beginner' | 'intermediate' | 'advanced' | 'expert' | 'sandbox';
+export type LevelDifficulty =
+  | 'beginner'
+  | 'intermediate'
+  | 'advanced'
+  | 'expert'
+  | 'reference'
+  | 'sandbox';
 
 export const DIFFICULTY_META: Record<
   LevelDifficulty,
@@ -15,7 +21,8 @@ export const DIFFICULTY_META: Record<
   intermediate: { label: 'Intermediate', badgeClass: 'tier-intermediate', order: 2 },
   advanced: { label: 'Advanced', badgeClass: 'tier-advanced', order: 3 },
   expert: { label: 'Expert', badgeClass: 'tier-expert', order: 4 },
-  sandbox: { label: 'Sandbox', badgeClass: 'tier-sandbox', order: 5 },
+  reference: { label: 'Reference', badgeClass: 'tier-reference', order: 5 },
+  sandbox: { label: 'Sandbox', badgeClass: 'tier-sandbox', order: 6 },
 };
 
 export interface ObjectiveCheck {
@@ -28,6 +35,9 @@ export interface LevelSessionTelemetry {
   continuityChecked: boolean;
   hadMagicSmoke: boolean;
   smokeStopperProtected: boolean;
+  txThrottleTested?: boolean;
+  txVtxChanged?: boolean;
+  txServoMoved?: boolean;
 }
 
 export interface LevelEvaluation {
@@ -49,9 +59,18 @@ export interface LevelDef {
   realWorldTip: string;
   coinReward: number;
   isSandbox?: boolean;
+  isReference?: boolean;
   visibleComponents: ComponentId[];
   starterWires: Wire[];
   evaluate: (report: SimulationReport, telemetry: LevelSessionTelemetry) => LevelEvaluation;
+}
+
+export interface ReferencePinoutRow {
+  subsystem: string;
+  fromPadId: string;
+  toPadId: string;
+  wireColor: string;
+  note: string;
 }
 
 export type ShopCategory = 'mat' | 'motors' | 'stack' | 'grommets';
@@ -246,6 +265,94 @@ const BASE_POWER_WIRES: Wire[] = [
   { id: 'pre_bat_neg', fromPadId: 'battery:neg', toPadId: 'esc:bat_neg', color: 'black', preplaced: true },
   { id: 'pre_esc_vbat', fromPadId: 'esc:vbat_out', toPadId: 'fc:vbat', color: 'red', preplaced: true },
   { id: 'pre_esc_gnd', fromPadId: 'esc:gnd_out', toPadId: 'fc:gnd', color: 'black', preplaced: true },
+];
+
+const BASE_MOTOR_WIRES: Wire[] = [
+  { id: 'pre_sig_m1', fromPadId: 'esc:sig_m1', toPadId: 'fc:m1', color: 'yellow', preplaced: true },
+  { id: 'pre_sig_m2', fromPadId: 'esc:sig_m2', toPadId: 'fc:m2', color: 'green', preplaced: true },
+  { id: 'pre_sig_m3', fromPadId: 'esc:sig_m3', toPadId: 'fc:m3', color: 'blue', preplaced: true },
+  { id: 'pre_sig_m4', fromPadId: 'esc:sig_m4', toPadId: 'fc:m4', color: 'white', preplaced: true },
+  { id: 'pre_m1a', fromPadId: 'motor1:a', toPadId: 'esc:m1_a', color: 'orange', preplaced: true },
+  { id: 'pre_m1b', fromPadId: 'motor1:b', toPadId: 'esc:m1_b', color: 'orange', preplaced: true },
+  { id: 'pre_m1c', fromPadId: 'motor1:c', toPadId: 'esc:m1_c', color: 'orange', preplaced: true },
+  { id: 'pre_m2a', fromPadId: 'motor2:a', toPadId: 'esc:m2_a', color: 'orange', preplaced: true },
+  { id: 'pre_m2b', fromPadId: 'motor2:b', toPadId: 'esc:m2_b', color: 'orange', preplaced: true },
+  { id: 'pre_m2c', fromPadId: 'motor2:c', toPadId: 'esc:m2_c', color: 'orange', preplaced: true },
+  { id: 'pre_m3a', fromPadId: 'motor3:a', toPadId: 'esc:m3_a', color: 'orange', preplaced: true },
+  { id: 'pre_m3b', fromPadId: 'motor3:b', toPadId: 'esc:m3_b', color: 'orange', preplaced: true },
+  { id: 'pre_m3c', fromPadId: 'motor3:c', toPadId: 'esc:m3_c', color: 'orange', preplaced: true },
+  { id: 'pre_m4a', fromPadId: 'motor4:a', toPadId: 'esc:m4_a', color: 'orange', preplaced: true },
+  { id: 'pre_m4b', fromPadId: 'motor4:b', toPadId: 'esc:m4_b', color: 'orange', preplaced: true },
+  { id: 'pre_m4c', fromPadId: 'motor4:c', toPadId: 'esc:m4_c', color: 'orange', preplaced: true },
+];
+
+/* Game — Complete 12-Component Real-World FPV Master Build Reference Sample
+   Unlocked once all 14 structured exercises are completed so builders can inspect
+   every power bus, 8-pin ESC harness (incl. T & C), 4× motors, ELRS, GPS+I2C,
+   Analog Camera, 5.8GHz VTX + SmartAudio, and 9g Servo for real-life assembly. */
+export const FULL_BUILD_REFERENCE_WIRES: Wire[] = [
+  ...BASE_POWER_WIRES,
+  { id: 'ref_esc_tel', fromPadId: 'esc:tel', toPadId: 'fc:tel', color: 'blue', preplaced: true },
+  { id: 'ref_esc_curr', fromPadId: 'esc:curr', toPadId: 'fc:curr', color: 'white', preplaced: true },
+  ...BASE_MOTOR_WIRES,
+  // ELRS 2.4GHz Radio Receiver (crossed UART)
+  { id: 'ref_elrs_5v', fromPadId: 'fc:5v_u1', toPadId: 'elrs:5v', color: 'red', preplaced: true },
+  { id: 'ref_elrs_gnd', fromPadId: 'fc:gnd_u1', toPadId: 'elrs:gnd', color: 'black', preplaced: true },
+  { id: 'ref_elrs_tx', fromPadId: 'fc:tx1', toPadId: 'elrs:rx', color: 'yellow', preplaced: true },
+  { id: 'ref_elrs_rx', fromPadId: 'fc:rx1', toPadId: 'elrs:tx', color: 'green', preplaced: true },
+  // M10 GPS + I2C Compass (crossed UART + straight I2C)
+  { id: 'ref_gps_5v', fromPadId: 'fc:5v_u2', toPadId: 'gps:5v', color: 'red', waypoints: [{ x: -2.6, y: 0.72, z: -1.4 }, { x: -2.4, y: 0.72, z: -5.4 }], preplaced: true },
+  { id: 'ref_gps_gnd', fromPadId: 'fc:gnd_u2', toPadId: 'gps:gnd', color: 'black', waypoints: [{ x: -2.85, y: 0.72, z: -1.4 }, { x: -2.65, y: 0.72, z: -5.4 }], preplaced: true },
+  { id: 'ref_gps_tx', fromPadId: 'fc:tx2', toPadId: 'gps:rx', color: 'yellow', waypoints: [{ x: -3.1, y: 0.72, z: -1.4 }, { x: -2.9, y: 0.72, z: -5.6 }], preplaced: true },
+  { id: 'ref_gps_rx', fromPadId: 'fc:rx2', toPadId: 'gps:tx', color: 'green', waypoints: [{ x: -3.35, y: 0.72, z: -1.4 }, { x: -3.15, y: 0.72, z: -5.6 }], preplaced: true },
+  { id: 'ref_gps_sda', fromPadId: 'fc:sda', toPadId: 'gps:sda', color: 'blue', waypoints: [{ x: -3.6, y: 0.72, z: -1.8 }, { x: -3.4, y: 0.72, z: -5.8 }], preplaced: true },
+  { id: 'ref_gps_scl', fromPadId: 'fc:scl', toPadId: 'gps:scl', color: 'white', waypoints: [{ x: -3.85, y: 0.72, z: -1.8 }, { x: -3.65, y: 0.72, z: -5.8 }], preplaced: true },
+  // Analog FPV Camera (regulated 5V + CAM OSD input)
+  { id: 'ref_cam_5v', fromPadId: 'fc:5v_cam', toPadId: 'camera:5v', color: 'red', preplaced: true },
+  { id: 'ref_cam_gnd', fromPadId: 'fc:gnd_cam', toPadId: 'camera:gnd', color: 'black', preplaced: true },
+  { id: 'ref_cam_vid', fromPadId: 'fc:cam', toPadId: 'camera:vid', color: 'yellow', preplaced: true },
+  // 5.8GHz TX800 VTX + SmartAudio (filtered 9V BEC + VTX OSD output + TX SmartAudio)
+  { id: 'ref_vtx_9v', fromPadId: 'fc:9v', toPadId: 'vtx:vcc', color: 'red', waypoints: [{ x: 2.8, y: 0.72, z: -1.2 }, { x: 3.1, y: 0.72, z: -5.8 }], preplaced: true },
+  { id: 'ref_vtx_gnd', fromPadId: 'fc:gnd_vtx', toPadId: 'vtx:gnd', color: 'black', waypoints: [{ x: 3.05, y: 0.72, z: -1.2 }, { x: 3.35, y: 0.72, z: -5.5 }], preplaced: true },
+  { id: 'ref_vtx_vid', fromPadId: 'fc:vtx', toPadId: 'vtx:vid', color: 'yellow', waypoints: [{ x: 3.3, y: 0.72, z: -1.2 }, { x: 3.55, y: 0.72, z: -5.1 }], preplaced: true },
+  { id: 'ref_vtx_sa', fromPadId: 'fc:tx_vtx', toPadId: 'vtx:sa', color: 'green', waypoints: [{ x: 3.55, y: 0.72, z: -1.2 }, { x: 3.75, y: 0.72, z: -4.7 }], preplaced: true },
+  // MG90S 9g PWM Micro Servo (regulated 5V + common G + dedicated S9 PWM)
+  { id: 'ref_srv_5v', fromPadId: 'fc:5v_cam', toPadId: 'servo:5v', color: 'red', preplaced: true },
+  { id: 'ref_srv_gnd', fromPadId: 'fc:gnd_cam', toPadId: 'servo:gnd', color: 'black', preplaced: true },
+  { id: 'ref_srv_pwm', fromPadId: 'fc:s9', toPadId: 'servo:pwm', color: 'orange', waypoints: [{ x: 0.9, y: 0.78, z: -3.2 }, { x: -2.6, y: 0.78, z: -2.2 }], preplaced: true },
+];
+
+export const FULL_BUILD_PINOUT_ROWS: ReferencePinoutRow[] = [
+  { subsystem: 'Main Power', fromPadId: 'battery:pos', toPadId: 'esc:bat_pos', wireColor: 'Red (12AWG)', note: '4S LiPo 16.8V (+)' },
+  { subsystem: 'Main Power', fromPadId: 'battery:neg', toPadId: 'esc:bat_neg', wireColor: 'Black (12AWG)', note: '4S LiPo GND (-)' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:vbat_out', toPadId: 'fc:vbat', wireColor: 'Red', note: 'VBAT power to FC' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:gnd_out', toPadId: 'fc:gnd', wireColor: 'Black', note: 'Common ESC/FC GND' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:sig_m1', toPadId: 'fc:m1', wireColor: 'Yellow', note: 'M1 Rear-Right (CW ↻)' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:sig_m2', toPadId: 'fc:m2', wireColor: 'Green', note: 'M2 Front-Right (CCW ↺)' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:sig_m3', toPadId: 'fc:m3', wireColor: 'Blue', note: 'M3 Rear-Left (CCW ↺)' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:sig_m4', toPadId: 'fc:m4', wireColor: 'White', note: 'M4 Front-Left (CW ↻)' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:tel', toPadId: 'fc:tel', wireColor: 'Blue', note: 'ESC Telemetry (UART5 RX)' },
+  { subsystem: '8-Pin ESC Harness', fromPadId: 'esc:curr', toPadId: 'fc:curr', wireColor: 'White', note: 'Current Sensor ADC' },
+  { subsystem: 'ELRS 2.4GHz RX', fromPadId: 'fc:5v_u1', toPadId: 'elrs:5v', wireColor: 'Red', note: 'Regulated 4V5/5V ONLY' },
+  { subsystem: 'ELRS 2.4GHz RX', fromPadId: 'fc:gnd_u1', toPadId: 'elrs:gnd', wireColor: 'Black', note: 'Receiver GND' },
+  { subsystem: 'ELRS 2.4GHz RX', fromPadId: 'fc:tx1', toPadId: 'elrs:rx', wireColor: 'Yellow', note: 'Cross UART: TX → RX' },
+  { subsystem: 'ELRS 2.4GHz RX', fromPadId: 'fc:rx1', toPadId: 'elrs:tx', wireColor: 'Green', note: 'Cross UART: RX → TX' },
+  { subsystem: 'M10 GPS + Compass', fromPadId: 'fc:5v_u2', toPadId: 'gps:5v', wireColor: 'Red', note: 'Regulated 4V5/5V ONLY' },
+  { subsystem: 'M10 GPS + Compass', fromPadId: 'fc:gnd_u2', toPadId: 'gps:gnd', wireColor: 'Black', note: 'GPS GND' },
+  { subsystem: 'M10 GPS + Compass', fromPadId: 'fc:tx2', toPadId: 'gps:rx', wireColor: 'Yellow', note: 'Cross UART: TX → RX' },
+  { subsystem: 'M10 GPS + Compass', fromPadId: 'fc:rx2', toPadId: 'gps:tx', wireColor: 'Green', note: 'Cross UART: RX → TX' },
+  { subsystem: 'M10 GPS + Compass', fromPadId: 'fc:sda', toPadId: 'gps:sda', wireColor: 'Blue', note: 'I2C Straight: SDA → SDA' },
+  { subsystem: 'M10 GPS + Compass', fromPadId: 'fc:scl', toPadId: 'gps:scl', wireColor: 'White', note: 'I2C Straight: SCL → SCL' },
+  { subsystem: 'Analog FPV Camera', fromPadId: 'fc:5v_cam', toPadId: 'camera:5v', wireColor: 'Red', note: 'Regulated 5V (never 9V)' },
+  { subsystem: 'Analog FPV Camera', fromPadId: 'fc:gnd_cam', toPadId: 'camera:gnd', wireColor: 'Black', note: 'Video GND reference' },
+  { subsystem: 'Analog FPV Camera', fromPadId: 'fc:cam', toPadId: 'camera:vid', wireColor: 'Yellow', note: 'Video IN to FC OSD' },
+  { subsystem: '5.8GHz VTX TX800', fromPadId: 'fc:9v', toPadId: 'vtx:vcc', wireColor: 'Red', note: 'Filtered 9V BEC rail' },
+  { subsystem: '5.8GHz VTX TX800', fromPadId: 'fc:gnd_vtx', toPadId: 'vtx:gnd', wireColor: 'Black', note: 'VTX GND return' },
+  { subsystem: '5.8GHz VTX TX800', fromPadId: 'fc:vtx', toPadId: 'vtx:vid', wireColor: 'Yellow', note: 'OSD Video OUT to VTX' },
+  { subsystem: '5.8GHz VTX TX800', fromPadId: 'fc:tx_vtx', toPadId: 'vtx:sa', wireColor: 'Green', note: 'SmartAudio (TX pad only)' },
+  { subsystem: '9g PWM Servo', fromPadId: 'fc:5v_cam', toPadId: 'servo:5v', wireColor: 'Red', note: 'Any FC 5V/4V5 rail' },
+  { subsystem: '9g PWM Servo', fromPadId: 'fc:gnd_cam', toPadId: 'servo:gnd', wireColor: 'Black', note: 'Any FC G/GND plane' },
+  { subsystem: '9g PWM Servo', fromPadId: 'fc:s9', toPadId: 'servo:pwm', wireColor: 'Orange', note: '50Hz PWM (S9 or M5–M8)' },
 ];
 
 export const LEVELS: LevelDef[] = [
@@ -520,12 +627,12 @@ export const LEVELS: LevelDef[] = [
     number: 6,
     difficulty: 'intermediate',
     title: '9g PWM Servo Actuator',
-    subtitle: '5V BEC Power + FC S9 PWM Output (Pan / Payload Drop)',
+    subtitle: 'Any 5V & G Pad + FC S9 (or M5–M8) PWM Output',
     skillFocus: '50Hz PWM Servo Control & 5V Rail Safety',
     briefing:
-      'Wire the MG90S 9g Micro Servo to the Flight Controller: Servo 5V → FC 5V/4V5, Servo GND → FC G, and Servo PWM (Orange) → FC S9 timer output pad. Power on to watch the servo horn sweep!',
+      'Wire the MG90S 9g Micro Servo to the Flight Controller: Servo 5V → any FC 5V/4V5 pad, Servo GND → any FC G pad, and Servo PWM (Orange) → FC S9 (or remappable M5–M8). Note: D1–D4 are RGB LED strips, not PWM servos!',
     realWorldTip:
-      'Micro 9g servos run strictly on 4.8V–5.5V. Feeding 9V VTX BEC or 4S VBAT into a servo instantly burns its internal H-bridge driver.',
+      'Micro 9g servos run strictly on 4.8V–5.5V. Feeding 9V VTX BEC or 4S VBAT into a servo instantly burns its internal H-bridge driver, and WS2812B LED pads (D1–D4) cannot output 50Hz servo pulses.',
     coinReward: 200,
     visibleComponents: ['battery', 'esc', 'fc', 'servo'],
     starterWires: BASE_POWER_WIRES,
@@ -533,12 +640,12 @@ export const LEVELS: LevelDef[] = [
       const objectives: ObjectiveCheck[] = [
         {
           id: 'servo_pwr',
-          label: 'Power 9g Servo from regulated 5V & G (never 9V/VBAT)',
+          label: 'Power 9g Servo from any FC 5V/4V5 & G pad (never 9V/VBAT)',
           done: report.subsystems.servoPowered,
         },
         {
           id: 'servo_pwm',
-          label: 'Route Servo PWM lead (Orange) → FC S9 pad',
+          label: 'Route Servo PWM (Orange) → FC S9 (or remapped M5–M8)',
           done: report.subsystems.servoSignalLinked,
         },
         {
@@ -560,16 +667,71 @@ export const LEVELS: LevelDef[] = [
         stars,
         coinsEarned,
         summary: completed
-          ? 'MG90S 9g Servo active and sweeping smoothly on FC S9 PWM output!'
-          : 'Wire Servo 5V, GND, and PWM → FC S9, then energize the bench.',
+          ? 'MG90S 9g Servo active and sweeping smoothly on FC PWM output!'
+          : 'Wire Servo 5V, GND, and PWM → FC S9 (or M5–M8), then energize the bench.',
+      };
+    },
+  },
+  {
+    id: 'lvl-tx-bind',
+    number: 7,
+    difficulty: 'intermediate',
+    title: 'RC Transmitter Bind & Throttle Test',
+    subtitle: 'ELRS 2.4GHz Radio Bind, CRSF Telemetry, ARM & CW/CCW Motor Spin',
+    skillFocus: 'Transmitter-to-Receiver Binding & Safe Bench Arming',
+    briefing:
+      'Power and all 4 motors are pre-wired. Wire the ELRS 2.4GHz Receiver (4V5, G, crossed TX↔RX), power on, tap BIND TX ↔ RX in the Radio Transmitter strip, flip ARM, and raise Throttle above 15% to verify CW/CCW motor rotation!',
+    realWorldTip:
+      'Always remove props on the bench before binding and testing your RC Transmitter ARM switch and motor directions (M1 CW, M2 CCW, M3 CCW, M4 CW).',
+    coinReward: 240,
+    visibleComponents: ['battery', 'esc', 'fc', 'elrs', 'motor1', 'motor2', 'motor3', 'motor4'],
+    starterWires: [...BASE_POWER_WIRES, ...BASE_MOTOR_WIRES],
+    evaluate: (report, telemetry) => {
+      const objectives: ObjectiveCheck[] = [
+        {
+          id: 'tx_elrs_wire',
+          label: 'Wire ELRS RX (4V5/5V, G, crossed FC TX↔RX)',
+          done: report.subsystems.elrsLinked,
+        },
+        {
+          id: 'tx_bind',
+          label: 'Power ON & tap BIND TX ↔ RX on Radio Transmitter',
+          done: report.powered && report.subsystems.txBound && report.faults.length === 0,
+        },
+        {
+          id: 'tx_arm',
+          label: 'Switch Radio AUX1 to ARMED safely with zero faults',
+          done: report.subsystems.txArmed && report.faults.length === 0,
+        },
+        {
+          id: 'tx_throttle',
+          label: 'Raise Throttle >15% to verify CW/CCW motor spin-up',
+          done:
+            report.powered &&
+            report.subsystems.txArmed &&
+            Boolean(telemetry.txThrottleTested) &&
+            report.subsystems.motors.every((m) => m.spinning) &&
+            report.faults.length === 0,
+        },
+      ];
+      const completed = objectives.every((o) => o.done);
+      const { stars, coinsEarned } = computeStarsAndCoins(completed, 240, telemetry);
+      return {
+        objectives,
+        completed,
+        stars,
+        coinsEarned,
+        summary: completed
+          ? 'RC Radio Transmitter bound at 250Hz CRSF, ARMED cleanly, and all 4 CW/CCW rotors responded to throttle!'
+          : 'Wire ELRS RX, power on, tap BIND TX ↔ RX, flip ARM, and test Throttle.',
       };
     },
   },
 
-  /* ===================== ADVANCED (Levels 7–9) ===================== */
+  /* ===================== ADVANCED (Levels 8–11) ===================== */
   {
     id: 'lvl-5-rescue',
-    number: 7,
+    number: 8,
     difficulty: 'advanced',
     title: 'Bench Diagnostics: Repair Faulty Quad',
     subtitle: 'Find & Fix Pre-Wired Power, UART, and I2C Faults',
@@ -640,7 +802,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'lvl-8-fpv-rescue',
-    number: 8,
+    number: 9,
     difficulty: 'advanced',
     title: 'FPV Video & Servo Diagnostics',
     subtitle: 'Fix 9V-to-Camera Overvoltage, Swapped OSD & Bad SmartAudio',
@@ -710,8 +872,69 @@ export const LEVELS: LevelDef[] = [
     },
   },
   {
+    id: 'lvl-tx-control',
+    number: 10,
+    difficulty: 'advanced',
+    title: 'Dual Transmitter Control: RC + VTX & Servo',
+    subtitle: 'Bind ELRS TX + SmartAudio Band/Power + AUX2 Servo Pan',
+    skillFocus: 'End-to-End Radio TX → FC → VTX SmartAudio & Servo AUX',
+    briefing:
+      'Connect the full transmitter control loop: ELRS Receiver (4V5/G/TX↔RX), Analog Camera (5V/G/CAM), 5.8GHz VTX + SmartAudio (9V/G/VTX/T1), and 9g Servo (5V/G/S9). Power on, BIND your Radio Transmitter, cycle VTX SmartAudio power, and move Servo via AUX2!',
+    realWorldTip:
+      'With ELRS CRSF + SmartAudio wired properly, you can change VTX raceband channels, output power (25mW→800mW), and pan your camera straight from your radio transmitter sticks without touching a button on the quad.',
+    coinReward: 300,
+    visibleComponents: ['battery', 'esc', 'fc', 'elrs', 'camera', 'vtx', 'servo'],
+    starterWires: BASE_POWER_WIRES,
+    evaluate: (report, telemetry) => {
+      const objectives: ObjectiveCheck[] = [
+        {
+          id: 'tx_bind_ctrl',
+          label: 'Wire ELRS RX & Bind 2.4GHz Radio Transmitter',
+          done: report.powered && report.subsystems.txBound && report.faults.length === 0,
+        },
+        {
+          id: 'tx_fpv_sa',
+          label: 'Wire Camera + 5.8G VTX (9V/VTX/T1) & cycle VTX Power via TX',
+          done:
+            report.subsystems.analogFpvLive &&
+            report.subsystems.vtxSmartAudioLinked &&
+            Boolean(telemetry.txVtxChanged),
+        },
+        {
+          id: 'tx_servo_aux',
+          label: 'Wire 9g Servo (5V/G/S9) & sweep via Radio AUX2 knob',
+          done: report.subsystems.servoActive && Boolean(telemetry.txServoMoved),
+        },
+        {
+          id: 'tx_all_clean',
+          label: 'Zero electrical faults across both RF transmitters',
+          done:
+            report.powered &&
+            report.faults.length === 0 &&
+            report.subsystems.txBound &&
+            report.subsystems.analogFpvLive &&
+            report.subsystems.vtxSmartAudioLinked &&
+            report.subsystems.servoActive &&
+            Boolean(telemetry.txVtxChanged) &&
+            Boolean(telemetry.txServoMoved),
+        },
+      ];
+      const completed = objectives.every((o) => o.done);
+      const { stars, coinsEarned } = computeStarsAndCoins(completed, 300, telemetry);
+      return {
+        objectives,
+        completed,
+        stars,
+        coinsEarned,
+        summary: completed
+          ? 'Dual Transmitter Control Mastered! ELRS Radio, SmartAudio VTX control, and AUX2 pan servo all verified.'
+          : 'Wire ELRS, Camera, VTX (+SA), and Servo, then Bind TX and test VTX SmartAudio + AUX2 Servo.',
+      };
+    },
+  },
+  {
     id: 'lvl-9-long-range',
-    number: 9,
+    number: 11,
     difficulty: 'advanced',
     title: 'Long-Range Avionics & Pan Rig',
     subtitle: 'ELRS + M10 GPS + Analog FPV + 9g Pan Servo',
@@ -771,10 +994,10 @@ export const LEVELS: LevelDef[] = [
     },
   },
 
-  /* ===================== EXPERT (Levels 10–12) ===================== */
+  /* ===================== EXPERT (Levels 12–14) ===================== */
   {
     id: 'lvl-6-master',
-    number: 10,
+    number: 12,
     difficulty: 'expert',
     title: 'Full 5" FPV Quad Master Build',
     subtitle: 'Complete Bare-Frame Power, Motors, ELRS & GPS from Scratch',
@@ -827,7 +1050,7 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'lvl-11-pro-rig',
-    number: 11,
+    number: 13,
     difficulty: 'expert',
     title: 'Complete Pro FPV Rig (All 12 Parts)',
     subtitle: 'Power + 4 Motors + ELRS + GPS + Analog FPV + 9g Servo from Scratch',
@@ -901,13 +1124,13 @@ export const LEVELS: LevelDef[] = [
   },
   {
     id: 'lvl-12-cert',
-    number: 12,
+    number: 14,
     difficulty: 'expert',
     title: 'Master Certification: Multi-Fault Rescue',
     subtitle: 'Dead Short + Reverse Polarity + Overvoltage + Swapped Video/I2C/Servo',
     skillFocus: 'Zero-Smoke Master Technician Certification',
     briefing:
-      'Final Certification Exam: this bench has 6 simultaneous catastrophic faults including a direct ESC power short, reversed VTX polarity, 16.8V VBAT on Servo, TX-to-TX ELRS, swapped I2C, and swapped CAM/VTX video! Run Continuity first, repair EVERY fault, and boot with ZERO magic smoke.',
+      'Final Certification Exam: this bench has 6 simultaneous catastrophic faults including a direct ESC power short, reversed VTX polarity, 16.8V VBAT on Servo, TX-to-TX ELRS, swapped I2C, and swapped CAM/VTX video! Pass all 14 exercises to unlock the Full Connection Reference Sample!',
     realWorldTip:
       'A true FPV technician ALWAYS tests continuity before ever touching a LiPo XT60. One careless plug-in destroys $200+ of electronics in 50 milliseconds.',
     coinReward: 600,
@@ -990,8 +1213,80 @@ export const LEVELS: LevelDef[] = [
         stars,
         coinsEarned,
         summary: completed
-          ? 'MASTER TECHNICIAN CERTIFIED! You defused a dead short, reversed VTX, VBAT-to-Servo overvoltage, and bus swaps with zero smoke!'
+          ? 'MASTER TECHNICIAN CERTIFIED! All 14 exercises cleared — Full Connection Reference Sample is now UNLOCKED!'
           : 'Run Continuity Check first, cut every faulty wire, and restore all subsystems cleanly.',
+      };
+    },
+  },
+
+  /* ===================== UNLOCKABLE MASTER BUILD REFERENCE ===================== */
+  {
+    id: 'ref-full-build',
+    number: 98,
+    difficulty: 'reference',
+    title: 'Full Connection Sample (Master Reference)',
+    subtitle: 'Complete Pre-Wired 12-Part Build + Pinout Chart for Real-Life Assembly',
+    skillFocus: 'Real-World FPV Soldering & Build Blueprint',
+    briefing:
+      'Congratulations on completing every exercise! This pre-wired 3D Master Reference shows all 12 subsystems wired to real-world specs (including ESC T/C, CW/CCW motors, ELRS, M10 GPS+I2C, Analog Cam, 5.8GHz VTX+SmartAudio, and 9g Servo). Switch FC/GPS boards anytime or open the Pinout Sheet while building your real drone!',
+    realWorldTip:
+      'Switch between SpeedyBee F405 V4, F405 WING APP, TBS Lucid H7 Wing, HGLRC M100, and Walksnail WS-M181 to inspect exact real-world pinouts in 3D or in the Master Pinout Table.',
+    coinReward: 0,
+    isReference: true,
+    visibleComponents: [
+      'battery',
+      'esc',
+      'fc',
+      'motor1',
+      'motor2',
+      'motor3',
+      'motor4',
+      'elrs',
+      'gps',
+      'camera',
+      'vtx',
+      'servo',
+    ],
+    starterWires: FULL_BUILD_REFERENCE_WIRES,
+    evaluate: (report) => {
+      const objectives: ObjectiveCheck[] = [
+        {
+          id: 'ref_pwr',
+          label: 'Power Bus + 8-Pin ESC Harness (V, G, S1–S4, T, C)',
+          done:
+            report.subsystems.fcPowered &&
+            report.subsystems.escSignalsReady &&
+            report.subsystems.escTelemetryLinked &&
+            report.subsystems.currentSensorLinked,
+        },
+        {
+          id: 'ref_motors',
+          label: '4× Brushless Motors (M1 CW · M2 CCW · M3 CCW · M4 CW)',
+          done: report.subsystems.motorsReadyCount === 4,
+        },
+        {
+          id: 'ref_radio_gps',
+          label: 'ELRS 2.4GHz RX + M10 GPS & I2C Compass',
+          done:
+            report.subsystems.elrsLinked &&
+            report.subsystems.gpsUartLinked &&
+            report.subsystems.compassLinked,
+        },
+        {
+          id: 'ref_fpv_servo',
+          label: 'Analog Camera + 5.8G VTX (SmartAudio) + 9g PWM Servo',
+          done:
+            report.subsystems.analogFpvLive &&
+            report.subsystems.vtxSmartAudioLinked &&
+            report.subsystems.servoActive,
+        },
+      ];
+      return {
+        objectives,
+        completed: false,
+        stars: 0,
+        coinsEarned: 0,
+        summary: 'Master Build Reference — Power ON, Bind TX, or open the Pinout Sheet for real-life assembly!',
       };
     },
   },

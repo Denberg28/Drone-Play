@@ -61,9 +61,28 @@ export function getTechnicianRank(xp: number): TechnicianRank {
   return rank;
 }
 
+export function getStructuredExercises() {
+  return LEVELS.filter((l) => !l.isSandbox && !l.isReference);
+}
+
+export function getCompletedExerciseCount(progress: PlayerProgress): {
+  completed: number;
+  total: number;
+} {
+  const structured = getStructuredExercises();
+  const completed = structured.filter((l) => Boolean(progress.completedLevels[l.id])).length;
+  return { completed, total: structured.length };
+}
+
+export function areAllExercisesCompleted(progress: PlayerProgress): boolean {
+  const { completed, total } = getCompletedExerciseCount(progress);
+  return total > 0 && completed >= total;
+}
+
 export function isLevelUnlocked(progress: PlayerProgress, levelId: string): boolean {
   const level = LEVELS.find((l) => l.id === levelId);
   if (!level) return false;
+  if (level.isReference) return areAllExercisesCompleted(progress);
   if (level.number === 1 || level.isSandbox) return true;
   const prevLevel = LEVELS.find((l) => l.number === level.number - 1);
   if (!prevLevel) return true;

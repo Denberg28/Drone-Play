@@ -70,6 +70,7 @@ export type PadRole =
   | 'PWR_5V_IN'
   | 'PWR_9V_OUT'
   | 'PWR_9V_IN'
+  | 'PWR_3V3_OUT'
   | 'UART_TX'
   | 'UART_RX'
   | 'I2C_SDA'
@@ -78,6 +79,16 @@ export type PadRole =
   | 'MOTOR_SIG_IN'
   | 'MOTOR_PHASE_ESC'
   | 'MOTOR_PHASE_MOTOR'
+  | 'AUX_PWM_OUT'
+  | 'ESC_TELEM_OUT'
+  | 'ESC_TELEM_IN'
+  | 'CURRENT_SENS_OUT'
+  | 'CURRENT_SENS_IN'
+  | 'LED_STRIP'
+  | 'BUZZER_POS'
+  | 'BUZZER_NEG'
+  | 'CAM_CTRL'
+  | 'SBUS_IN'
   | 'VIDEO_CAM_IN'
   | 'VIDEO_CAM_OUT'
   | 'VIDEO_VTX_OUT'
@@ -107,9 +118,11 @@ export interface PadDef {
   label: string;
   role: PadRole;
   maxVoltage: number;
-  motorIndex?: 1 | 2 | 3 | 4;
-  uartIndex?: 1 | 2 | 3;
+  motorIndex?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  uartIndex?: 1 | 2 | 3 | 4 | 5;
   phase?: 'A' | 'B' | 'C';
+  /** Concise real-world FPV function shown in Probe mode */
+  functionNote?: string;
   /** Local 3D offset relative to the parent component center (1 unit = 10mm) */
   localPos: Vec3;
   /** Default recommended wire color when the user starts wiring from this pad */
@@ -174,6 +187,13 @@ export interface ContinuityResult {
   shortedPadIds: string[];
 }
 
+export interface RadioTxState {
+  bound: boolean;
+  armed: boolean;
+  throttlePct: number;
+  vtxPresetLabel: string;
+}
+
 export interface MotorStatus {
   motorIndex: 1 | 2 | 3 | 4;
   componentId: ComponentId;
@@ -192,10 +212,14 @@ export interface SubsystemStatus {
   bec5vActive: boolean;
   bec9vActive: boolean;
   escSignalsReady: boolean;
+  escTelemetryLinked: boolean;
+  currentSensorLinked: boolean;
   motorsReadyCount: number;
   motors: MotorStatus[];
   elrsPowered: boolean;
   elrsLinked: boolean;
+  txBound: boolean;
+  txArmed: boolean;
   gpsPowered: boolean;
   gpsUartLinked: boolean;
   compassLinked: boolean;

@@ -90,10 +90,51 @@
               </div>
             </div>
 
+            <!-- Betaflight Motor Rotation Direction Strip (CW / CCW) -->
+            <div id="motor-dir-bar" class="motor-dir-bar hidden" aria-label="Motor Rotation Direction">
+              <div class="motor-dir-head">MOTOR ROTATION (BETAFLIGHT PROPS-IN)</div>
+              <div class="motor-dir-grid">
+                <div id="mdir-1" class="mdir-cell dir-cw">M1 RR · CW ↻</div>
+                <div id="mdir-2" class="mdir-cell dir-ccw">M2 FR · CCW ↺</div>
+                <div id="mdir-3" class="mdir-cell dir-ccw">M3 RL · CCW ↺</div>
+                <div id="mdir-4" class="mdir-cell dir-cw">M4 FL · CW ↻</div>
+              </div>
+            </div>
+
+            <!-- Interactive 2.4GHz RC Radio Transmitter Connection Panel -->
+            <div id="tx-control-bar" class="tx-control-bar hidden" aria-label="RC Radio Transmitter Controls">
+              <div class="servo-bar-top">
+                <span class="section-label">RC TRANSMITTER (ELRS 2.4G)</span>
+                <span id="tx-link-badge" class="tx-link-badge">UNBOUND</span>
+              </div>
+              <div class="tx-btn-row">
+                <button id="btn-tx-bind" class="util-btn" type="button">BIND TX ↔ RX</button>
+                <button id="btn-tx-arm" class="util-btn" type="button">ARM: OFF</button>
+                <button id="btn-tx-vtx" class="util-btn hidden" type="button">VTX: R1 25mW</button>
+              </div>
+              <div id="tx-throttle-row" class="servo-slider-row hidden">
+                <span>THR</span>
+                <input id="tx-throttle-slider" type="range" min="0" max="100" value="0" step="5" aria-label="Radio Throttle" />
+                <span id="tx-throttle-val" class="servo-deg-val">0%</span>
+              </div>
+              <div id="tx-aux-row" class="servo-slider-row hidden">
+                <span>AUX2</span>
+                <input id="tx-aux-slider" type="range" min="-60" max="60" value="0" step="5" aria-label="Radio AUX2 Servo Channel" />
+                <span id="tx-aux-val" class="servo-deg-val">0°</span>
+              </div>
+            </div>
+
+            <!-- Master Reference Pinout Sheet Shortcut (visible on unlocked Full Connection Sample) -->
+            <div id="ref-sheet-bar" class="ref-sheet-bar hidden">
+              <button id="btn-open-ref-sheet" class="pill-btn pill-primary ref-sheet-btn" type="button">
+                Open Master Pinout Chart (Real-Life Build Sheet)
+              </button>
+            </div>
+
             <!-- Interactive 9g PWM Servo Test Strip (visible on Servo & Sandbox exercises) -->
             <div id="servo-control-bar" class="servo-control-bar hidden">
               <div class="servo-bar-top">
-                <span class="section-label">9g PWM SERVO TEST (S9)</span>
+                <span class="section-label">9g PWM SERVO TEST (S9 / M5–M8)</span>
                 <button id="btn-servo-sweep" class="util-btn active-toggle" type="button">Auto-Sweep: ON</button>
               </div>
               <div class="servo-slider-row">
@@ -193,17 +234,45 @@
           </div>
         </section>
 
-        <!-- Level Selector Modal (Categorized: Beginner, Intermediate, Advanced, Expert, Sandbox) -->
+        <!-- Level Selector Modal (Categorized: Beginner, Intermediate, Advanced, Expert, Reference, Sandbox) -->
         <section id="modal-levels" class="modal-card hidden" role="dialog" aria-labelledby="levels-heading">
           <div class="modal-head">
             <div>
               <h2 id="levels-heading">FPV Wiring Exercises</h2>
-              <p class="modal-sub">12 structured exercises across Beginner, Intermediate, Advanced &amp; Expert tiers.</p>
+              <p id="levels-sub-text" class="modal-sub">14 exercises across Beginner–Expert tiers + unlockable Full Connection Reference.</p>
             </div>
             <button class="icon-btn modal-close" type="button" aria-label="Close">✕</button>
           </div>
           <div id="levels-filter-tabs" class="filter-tabs" role="tablist" aria-label="Exercise Difficulty Tiers"></div>
           <div id="levels-grid" class="modal-list"></div>
+        </section>
+
+        <!-- Master Build Reference Pinout Sheet Modal (Unlocked after all 14 exercises) -->
+        <section id="modal-reference" class="modal-card hidden" role="dialog" aria-labelledby="ref-heading">
+          <div class="modal-head">
+            <div>
+              <h2 id="ref-heading">Full Connection Pinout Sheet</h2>
+              <p id="ref-board-sub" class="modal-sub">Real-world pad-to-pad wiring reference for your active FC &amp; GPS board.</p>
+            </div>
+            <button class="icon-btn modal-close" type="button" aria-label="Close">✕</button>
+          </div>
+          <div class="modal-list">
+            <div class="ref-motor-banner">
+              <strong>Betaflight Motor Rotation:</strong> M1 Rear-Right <strong>CW ↻</strong> · M2 Front-Right <strong>CCW ↺</strong> · M3 Rear-Left <strong>CCW ↺</strong> · M4 Front-Left <strong>CW ↻</strong>
+            </div>
+            <table class="ref-pinout-table" aria-label="Full Drone Wiring Pinout Table">
+              <thead>
+                <tr>
+                  <th>Subsystem</th>
+                  <th>From Pad</th>
+                  <th>To Pad</th>
+                  <th>Wire</th>
+                  <th>Build Note</th>
+                </tr>
+              </thead>
+              <tbody id="ref-pinout-tbody"></tbody>
+            </table>
+          </div>
         </section>
 
         <!-- Bench Shop Modal (18 Items across 4 Categories) -->
