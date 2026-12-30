@@ -166,27 +166,35 @@ describe('Drone Play Circuit & Fault Engine', () => {
     });
     expect(tbsH7.faults.some((f) => f.code === 'UART_CROSSOVER_ERROR' && f.title.includes('TX6'))).toBe(true);
 
-    // Verify exact SpeedyBee F405 V4 physical pad positions (ELRS top-right, GPS bottom-front, ESC bottom-rear)
+    // Verify exact audited SpeedyBee F405 V4 pads:
+    // Top-right RX: G · 4V5 · R2 · T2 (R2 is LEFT of T2)
+    // Bottom inner I2C: SDA · SCL above outer 4V5 · G · T6 · R6 · 9V
+    // Bottom-rear ESC bus: M4 · M3 · M2 · M1 · BAT · GND (aligned 1:1 with BLS 55A ESC)
     const v4Hw = { fcBoardId: 'speedybee_f405_v4' as const, gpsModuleId: 'hglrc_m100' as const };
+    expect(getEffectivePadLabel('fc:rx1', v4Hw)).toBe('R2');
     expect(getEffectivePadLabel('fc:tx1', v4Hw)).toBe('T2');
     expect(getEffectivePadLabel('fc:tx2', v4Hw)).toBe('T6');
-    expect(getEffectivePadLocalPos('fc:tx1', v4Hw).z).toBeLessThan(0); // Top edge
-    expect(getEffectivePadLocalPos('fc:sda', v4Hw).z).toBeGreaterThan(0); // Bottom-front GPS row
-    expect(getEffectivePadLocalPos('fc:sda', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:scl', v4Hw).x);
-    expect(getEffectivePadLocalPos('fc:gnd', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:vbat', v4Hw).x);
+    expect(getEffectivePadLocalPos('fc:rx1', v4Hw).z).toBeLessThan(0);
+    expect(getEffectivePadLocalPos('fc:rx1', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:tx1', v4Hw).x);
+    expect(getEffectivePadLocalPos('fc:sda', v4Hw).z).toBeLessThan(getEffectivePadLocalPos('fc:5v_u2', v4Hw).z);
+    expect(getEffectivePadLocalPos('fc:5v_u2', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:tx2', v4Hw).x);
+    expect(getEffectivePadLocalPos('fc:m4', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:m1', v4Hw).x);
+    expect(getEffectivePadLocalPos('fc:vbat', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:gnd', v4Hw).x);
 
-    // Verify exact SpeedyBee F405 WING APP physical pad positions (Top: 9V SCL 4V5 T3 R3 GND SDA; ELRS: T1 R1 4V5 GND)
+    // Verify exact audited SpeedyBee F405 WING APP pads:
+    // Top edge: 9V · SCL · 4V5 · T3 · R3 · GND · SDA
+    // Lower-left ELRS header: T1 · R1 · 4V5 · GND
+    // Bottom PWM header: S1 · S2 · S3 · S4 + PDB BAT+ · GND
     const wingHw = { fcBoardId: 'speedybee_f405_wing_app' as const, gpsModuleId: 'hglrc_m100' as const };
     expect(getEffectivePadLabel('fc:tx1', wingHw)).toBe('T1');
     expect(getEffectivePadLabel('fc:tx2', wingHw)).toBe('T3');
     expect(getEffectivePadLabel('fc:5v_u1', wingHw)).toBe('4V5');
-    expect(getEffectivePadLocalPos('fc:scl', wingHw).z).toBeLessThan(0); // Top edge
+    expect(getEffectivePadLocalPos('fc:9v', wingHw).x).toBeLessThan(getEffectivePadLocalPos('fc:scl', wingHw).x);
     expect(getEffectivePadLocalPos('fc:scl', wingHw).x).toBeLessThan(getEffectivePadLocalPos('fc:5v_u2', wingHw).x);
     expect(getEffectivePadLocalPos('fc:5v_u2', wingHw).x).toBeLessThan(getEffectivePadLocalPos('fc:tx2', wingHw).x);
     expect(getEffectivePadLocalPos('fc:tx2', wingHw).x).toBeLessThan(getEffectivePadLocalPos('fc:sda', wingHw).x);
-    expect(getEffectivePadLocalPos('fc:tx1', wingHw).z).toBeGreaterThan(0); // Lower-center ELRS header above PWM
     expect(getEffectivePadLocalPos('fc:tx1', wingHw).x).toBeLessThan(getEffectivePadLocalPos('fc:rx1', wingHw).x);
-    expect(getEffectivePadLocalPos('fc:rx1', wingHw).x).toBeLessThan(getEffectivePadLocalPos('fc:5v_u1', wingHw).x);
+    expect(getEffectivePadLocalPos('fc:m1', wingHw).x).toBeLessThan(getEffectivePadLocalPos('fc:m4', wingHw).x);
   });
 
   it('models distinct real-world physical pin orders between HGLRC M100 and Walksnail WS-M181 GPS', () => {

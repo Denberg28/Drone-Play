@@ -53,10 +53,10 @@ export const SHOP_ITEMS: ShopItem[] = [
   {
     id: 'mat_slate',
     category: 'mat',
-    name: 'ESD Charcoal Mat',
-    description: 'Standard anti-static silicone soldering mat.',
+    name: 'Excel Drafting Sheet',
+    description: 'Clean flat light-grey spreadsheet drafting grid for maximum PCB and wire contrast.',
     cost: 0,
-    value: '#161c24',
+    value: '#e6ebf0',
   },
   {
     id: 'mat_blue',
@@ -64,15 +64,15 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: 'Bench Tek Blue Mat',
     description: 'Classic high-contrast electronics blue ESD mat.',
     cost: 120,
-    value: '#13263a',
+    value: '#d4e2f0',
   },
   {
     id: 'mat_olive',
     category: 'mat',
-    name: 'Field Ops Olive Mat',
-    description: 'Matte tactical green field repair mat.',
+    name: 'ESD Dark Charcoal Mat',
+    description: 'Classic dark matte anti-static bench mat.',
     cost: 180,
-    value: '#18261f',
+    value: '#1c242e',
   },
   {
     id: 'motor_gunmetal',
