@@ -11,7 +11,10 @@ export type ComponentId =
   | 'motor3'
   | 'motor4'
   | 'elrs'
-  | 'gps';
+  | 'gps'
+  | 'camera'
+  | 'vtx'
+  | 'servo';
 
 export type FcBoardId =
   | 'speedybee_f405_v4'
@@ -66,6 +69,7 @@ export type PadRole =
   | 'PWR_5V_OUT'
   | 'PWR_5V_IN'
   | 'PWR_9V_OUT'
+  | 'PWR_9V_IN'
   | 'UART_TX'
   | 'UART_RX'
   | 'I2C_SDA'
@@ -73,7 +77,14 @@ export type PadRole =
   | 'MOTOR_SIG_OUT'
   | 'MOTOR_SIG_IN'
   | 'MOTOR_PHASE_ESC'
-  | 'MOTOR_PHASE_MOTOR';
+  | 'MOTOR_PHASE_MOTOR'
+  | 'VIDEO_CAM_IN'
+  | 'VIDEO_CAM_OUT'
+  | 'VIDEO_VTX_OUT'
+  | 'VIDEO_VTX_IN'
+  | 'VTX_CONTROL'
+  | 'SERVO_PWM_OUT'
+  | 'SERVO_PWM_IN';
 
 export type WireColor =
   | 'red'
@@ -97,7 +108,7 @@ export interface PadDef {
   role: PadRole;
   maxVoltage: number;
   motorIndex?: 1 | 2 | 3 | 4;
-  uartIndex?: 1 | 2;
+  uartIndex?: 1 | 2 | 3;
   phase?: 'A' | 'B' | 'C';
   /** Local 3D offset relative to the parent component center (1 unit = 10mm) */
   localPos: Vec3;
@@ -137,6 +148,8 @@ export type FaultCode =
   | 'I2C_SWAP_ERROR'
   | 'MOTOR_PHASE_ERROR'
   | 'SIGNAL_MISMATCH'
+  | 'VIDEO_SIGNAL_ERROR'
+  | 'VTX_CONTROL_ERROR'
   | 'MISSING_GROUND';
 
 export type FaultSeverity = 'critical' | 'warning';
@@ -177,6 +190,7 @@ export interface SubsystemStatus {
   escPowered: boolean;
   fcPowered: boolean;
   bec5vActive: boolean;
+  bec9vActive: boolean;
   escSignalsReady: boolean;
   motorsReadyCount: number;
   motors: MotorStatus[];
@@ -185,6 +199,15 @@ export interface SubsystemStatus {
   gpsPowered: boolean;
   gpsUartLinked: boolean;
   compassLinked: boolean;
+  cameraPowered: boolean;
+  cameraVideoLinked: boolean;
+  vtxPowered: boolean;
+  vtxVideoLinked: boolean;
+  vtxSmartAudioLinked: boolean;
+  analogFpvLive: boolean;
+  servoPowered: boolean;
+  servoSignalLinked: boolean;
+  servoActive: boolean;
   readyForBenchHover: boolean;
 }
 

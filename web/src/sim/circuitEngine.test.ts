@@ -262,4 +262,60 @@ describe('Drone Play Circuit & Fault Engine', () => {
     expect(missingGnd.faults.some((f) => f.code === 'MISSING_GROUND')).toBe(true);
     expect(missingGnd.subsystems.fcPowered).toBe(false);
   });
+
+  it('validates Analog FPV Camera, 5.8GHz VTX + SmartAudio, and detects video/control faults', () => {
+    const cleanFpv: Wire[] = [
+      ...CLEAN_POWER_WIRES,
+      w('c5v', 'fc:5v_cam', 'camera:5v'),
+      w('cgnd', 'fc:gnd_cam', 'camera:gnd'),
+      w('cvid', 'fc:cam', 'camera:vid'),
+      w('v9v', 'fc:9v', 'vtx:vcc'),
+      w('vgnd', 'fc:gnd_vtx', 'vtx:gnd'),
+      w('vvid', 'fc:vtx', 'vtx:vid'),
+      w('vsa', 'fc:tx_vtx', 'vtx:sa'),
+    ];
+    const ok = simulateCircuit(cleanFpv, { powered: true, smokeStopperEnabled: true });
+    expect(ok.faults).toHaveLength(0);
+    expect(ok.subsystems.analogFpvLive).toBe(true);
+    expect(ok.subsystems.vtxSmartAudioLinked).toBe(true);
+
+    const badFpv: Wire[] = [
+      ...CLEAN_POWER_WIRES,
+      w('c9v', 'fc:9v', 'camera:5v'), // 9V overvoltage on 5V camera!
+      w('cgnd', 'fc:gnd_cam', 'camera:gnd'),
+      w('cswap', 'fc:vtx', 'camera:vid'), // swapped CAM/VTX
+      w('vswap', 'fc:cam', 'vtx:vid'),
+      w('v9v', 'fc:9v', 'vtx:vcc'),
+      w('vgnd', 'fc:gnd_vtx', 'vtx:gnd'),
+      w('vsa_rx', 'fc:rx2', 'vtx:sa'), // SmartAudio on RX!
+    ];
+    const bad = simulateCircuit(badFpv, { powered: true, smokeStopperEnabled: true });
+    expect(bad.faults.some((f) => f.code === 'OVERVOLTAGE' && f.affectedComponents.includes('camera'))).toBe(true);
+    expect(bad.faults.some((f) => f.code === 'VIDEO_SIGNAL_ERROR')).toBe(true);
+    expect(bad.faults.some((f) => f.code === 'VTX_CONTROL_ERROR')).toBe(true);
+    expect(bad.subsystems.analogFpvLive).toBe(false);
+  });
+
+  it('validates 9g PWM Servo on FC S9 and catches overvoltage and wrong PWM pad faults', () => {
+    const cleanServo: Wire[] = [
+      ...CLEAN_POWER_WIRES,
+      w('s5v', 'fc:5v_cam', 'servo:5v'),
+      w('sgnd', 'fc:gnd_cam', 'servo:gnd'),
+      w('spwm', 'fc:s9', 'servo:pwm'),
+    ];
+    const ok = simulateCircuit(cleanServo, { powered: true, smokeStopperEnabled: true });
+    expect(ok.faults).toHaveLength(0);
+    expect(ok.subsystems.servoActive).toBe(true);
+
+    const badServo: Wire[] = [
+      ...CLEAN_POWER_WIRES,
+      w('s9v', 'fc:9v', 'servo:5v'),
+      w('sgnd', 'fc:gnd_cam', 'servo:gnd'),
+      w('sbad', 'fc:tx2', 'servo:pwm'),
+    ];
+    const bad = simulateCircuit(badServo, { powered: true, smokeStopperEnabled: true });
+    expect(bad.faults.some((f) => f.code === 'OVERVOLTAGE' && f.affectedComponents.includes('servo'))).toBe(true);
+    expect(bad.faults.some((f) => f.code === 'SIGNAL_MISMATCH' && f.affectedComponents.includes('servo'))).toBe(true);
+    expect(bad.subsystems.servoActive).toBe(false);
+  });
 });

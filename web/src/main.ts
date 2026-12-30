@@ -2,11 +2,15 @@ import './styles/main.css';
 import { benchAudio } from './audio/benchAudio';
 import { androidBridge } from './bridge/androidBridge';
 import {
+  DIFFICULTY_META,
   getLevelById,
   LEVELS,
+  SHOP_CATEGORY_LABELS,
   SHOP_ITEMS,
   type LevelDef,
+  type LevelDifficulty,
   type LevelSessionTelemetry,
+  type ShopCategory,
 } from './game/levels';
 import {
   getTechnicianRank,
@@ -46,7 +50,7 @@ import {
 
 /* App — Main interactive workbench controller
    Owns active level session, Tap-to-Route waypoints, real FC/GPS board selection,
-   motor stator beep fault diagnostics, and offline local progression. */
+   9g PWM servo controls, tiered exercises, 18-item shop, and offline progression. */
 
 const WIRE_COLORS: WireColor[] = ['red', 'black', 'yellow', 'green', 'blue', 'white', 'orange'];
 
@@ -74,6 +78,10 @@ class DronePlayApp {
   private levelCompletedShown = false;
   private panelCollapsed = false;
   private toastTimer: number | null = null;
+  private activeLevelFilter: 'all' | LevelDifficulty = 'all';
+  private activeShopFilter: 'all' | ShopCategory = 'all';
+  private servoSweepEnabled = true;
+  private servoAngleDeg = 0;
 
   // Cached DOM references
   private elLevelLabel = document.getElementById('hud-level-label')!;
@@ -88,6 +96,10 @@ class DronePlayApp {
   private elTeleVolts = document.getElementById('tele-volts')!;
   private elTeleAmps = document.getElementById('tele-amps')!;
   private elTeleState = document.getElementById('tele-state')!;
+  private elServoBar = document.getElementById('servo-control-bar')!;
+  private btnServoSweep = document.getElementById('btn-servo-sweep') as HTMLButtonElement;
+  private elServoSlider = document.getElementById('servo-angle-slider') as HTMLInputElement;
+  private elServoDegVal = document.getElementById('servo-deg-val')!;
   private elContinuityBanner = document.getElementById('continuity-banner')!;
   private elProbeBanner = document.getElementById('probe-banner')!;
   private elFaultSection = document.getElementById('fault-section')!;
@@ -228,6 +240,24 @@ class DronePlayApp {
     });
 
     document.getElementById('btn-hint')!.addEventListener('click', () => this.triggerGuideHint());
+
+    this.btnServoSweep.addEventListener('click', () => {
+      this.servoSweepEnabled = !this.servoSweepEnabled;
+      this.btnServoSweep.textContent = `Auto-Sweep: ${this.servoSweepEnabled ? 'ON' : 'OFF'}`;
+      this.btnServoSweep.classList.toggle('active-toggle', this.servoSweepEnabled);
+      this.elServoDegVal.textContent = this.servoSweepEnabled ? 'AUTO' : `${this.servoAngleDeg}°`;
+      this.workbench.setServoControl(this.servoSweepEnabled, this.servoAngleDeg);
+      benchAudio.playPadSelect();
+    });
+
+    this.elServoSlider.addEventListener('input', () => {
+      this.servoSweepEnabled = false;
+      this.servoAngleDeg = Number(this.elServoSlider.value);
+      this.btnServoSweep.textContent = 'Auto-Sweep: OFF';
+      this.btnServoSweep.classList.remove('active-toggle');
+      this.elServoDegVal.textContent = `${this.servoAngleDeg}°`;
+      this.workbench.setServoControl(false, this.servoAngleDeg);
+    });
     document.getElementById('btn-continuity')!.addEventListener('click', () => this.handleContinuityCheck());
     this.btnSmokeStopper.addEventListener('click', () => this.toggleSmokeStopper());
     this.btnPower.addEventListener('click', () => this.togglePower());
@@ -663,6 +693,9 @@ class DronePlayApp {
     this.elTeleVolts.textContent = `${report.batteryVoltage.toFixed(1)}V`;
     this.elTeleAmps.textContent = `${report.estimatedCurrentAmps.toFixed(2)}A`;
 
+    const hasServo = this.activeLevel.visibleComponents.includes('servo');
+    this.elServoBar.classList.toggle('hidden', !hasServo);
+
     let stateText = 'SAFE OFF';
     let stateClass = 'state-off';
     if (!report.powered) {
@@ -759,8 +792,16 @@ class DronePlayApp {
 
   private applyShopCosmetics(): void {
     const mat = SHOP_ITEMS.find((i) => i.id === this.progress.equippedMatId) ?? SHOP_ITEMS[0];
-    const motor = SHOP_ITEMS.find((i) => i.id === this.progress.equippedMotorId) ?? SHOP_ITEMS[3];
-    this.workbench.setShopCosmetics(mat.value, motor.value);
+    const motor =
+      SHOP_ITEMS.find((i) => i.id === this.progress.equippedMotorId) ??
+      SHOP_ITEMS.find((i) => i.category === 'motors')!;
+    const stack =
+      SHOP_ITEMS.find((i) => i.id === this.progress.equippedStackId) ??
+      SHOP_ITEMS.find((i) => i.category === 'stack')!;
+    const grom =
+      SHOP_ITEMS.find((i) => i.id === this.progress.equippedGrommetId) ??
+      SHOP_ITEMS.find((i) => i.category === 'grommets')!;
+    this.workbench.setShopCosmetics(mat.value, motor.value, stack.value, grom.value);
   }
 
   private openBoardsModal(): void {
@@ -845,21 +886,59 @@ class DronePlayApp {
 
   private openLevelsModal(): void {
     this.closeModals();
+    const tabsEl = document.getElementById('levels-filter-tabs')!;
+    tabsEl.innerHTML = '';
+
+    const tierTabs: Array<{ key: 'all' | LevelDifficulty; label: string }> = [
+      { key: 'all', label: 'All (13)' },
+      { key: 'beginner', label: 'Beginner' },
+      { key: 'intermediate', label: 'Intermediate' },
+      { key: 'advanced', label: 'Advanced' },
+      { key: 'expert', label: 'Expert' },
+      { key: 'sandbox', label: 'Sandbox' },
+    ];
+    for (const tab of tierTabs) {
+      const tbtn = document.createElement('button');
+      tbtn.type = 'button';
+      tbtn.className = `filter-tab${this.activeLevelFilter === tab.key ? ' active' : ''}`;
+      tbtn.textContent = tab.label;
+      tbtn.addEventListener('click', () => {
+        this.activeLevelFilter = tab.key;
+        this.openLevelsModal();
+      });
+      tabsEl.appendChild(tbtn);
+    }
+
     const grid = document.getElementById('levels-grid')!;
     grid.innerHTML = '';
 
-    for (const lvl of LEVELS) {
+    const filteredLevels =
+      this.activeLevelFilter === 'all'
+        ? LEVELS
+        : LEVELS.filter((l) => l.difficulty === this.activeLevelFilter);
+
+    let lastTier: LevelDifficulty | null = null;
+    for (const lvl of filteredLevels) {
+      if (this.activeLevelFilter === 'all' && lvl.difficulty !== lastTier) {
+        lastTier = lvl.difficulty;
+        const hdr = document.createElement('div');
+        hdr.className = 'tier-group-header';
+        hdr.textContent = `${DIFFICULTY_META[lvl.difficulty].label} Tier`;
+        grid.appendChild(hdr);
+      }
+
       const unlocked = isLevelUnlocked(this.progress, lvl.id);
       const record = this.progress.completedLevels[lvl.id];
       const starsStr = record ? '★'.repeat(record.stars) + '☆'.repeat(3 - record.stars) : '☆☆☆';
+      const tierInfo = DIFFICULTY_META[lvl.difficulty];
 
       const row = document.createElement('div');
       row.className = `level-row${lvl.id === this.activeLevel.id ? ' current' : ''}${unlocked ? '' : ' locked'}`;
       row.innerHTML = `
         <div>
-          <div class="row-title">${lvl.isSandbox ? 'Sandbox' : `Lvl ${lvl.number}`} · ${lvl.title}</div>
+          <div class="row-title"><span class="tier-badge ${tierInfo.badgeClass}">${tierInfo.label}</span>${lvl.isSandbox ? 'Sandbox' : `Lvl ${lvl.number}`} · ${lvl.title}</div>
           <div class="row-sub">${lvl.subtitle}</div>
-          <div class="row-meta">${lvl.isSandbox ? 'Open Bench · Unlimited Wiring' : `${starsStr} · Reward: +${lvl.coinReward} coins · ${lvl.skillFocus}`}</div>
+          <div class="row-meta">${lvl.isSandbox ? 'All 12 Parts · Unlimited Wiring' : `${starsStr} · Reward: +${lvl.coinReward} coins · ${lvl.skillFocus}`}</div>
         </div>
       `;
 
@@ -885,13 +964,51 @@ class DronePlayApp {
     document.getElementById('shop-coins-val')!.textContent = String(this.progress.coins);
     document.getElementById('shop-rank-val')!.textContent = getTechnicianRank(this.progress.xp).title;
 
+    const tabsEl = document.getElementById('shop-filter-tabs')!;
+    tabsEl.innerHTML = '';
+    const shopTabs: Array<{ key: 'all' | ShopCategory; label: string }> = [
+      { key: 'all', label: `All (${SHOP_ITEMS.length})` },
+      { key: 'mat', label: 'Mats' },
+      { key: 'motors', label: 'Motors' },
+      { key: 'stack', label: 'Standoffs' },
+      { key: 'grommets', label: 'Grommets' },
+    ];
+    for (const tab of shopTabs) {
+      const tbtn = document.createElement('button');
+      tbtn.type = 'button';
+      tbtn.className = `filter-tab${this.activeShopFilter === tab.key ? ' active' : ''}`;
+      tbtn.textContent = tab.label;
+      tbtn.addEventListener('click', () => {
+        this.activeShopFilter = tab.key;
+        this.openShopModal();
+      });
+      tabsEl.appendChild(tbtn);
+    }
+
     const grid = document.getElementById('shop-grid')!;
     grid.innerHTML = '';
 
-    for (const item of SHOP_ITEMS) {
+    const filteredItems =
+      this.activeShopFilter === 'all'
+        ? SHOP_ITEMS
+        : SHOP_ITEMS.filter((i) => i.category === this.activeShopFilter);
+
+    let lastCat: ShopCategory | null = null;
+    for (const item of filteredItems) {
+      if (this.activeShopFilter === 'all' && item.category !== lastCat) {
+        lastCat = item.category;
+        const hdr = document.createElement('div');
+        hdr.className = 'tier-group-header';
+        hdr.textContent = SHOP_CATEGORY_LABELS[item.category];
+        grid.appendChild(hdr);
+      }
+
       const owned = this.progress.ownedShopIds.includes(item.id);
       const equipped =
-        this.progress.equippedMatId === item.id || this.progress.equippedMotorId === item.id;
+        this.progress.equippedMatId === item.id ||
+        this.progress.equippedMotorId === item.id ||
+        this.progress.equippedStackId === item.id ||
+        this.progress.equippedGrommetId === item.id;
 
       const row = document.createElement('div');
       row.className = 'shop-row';
