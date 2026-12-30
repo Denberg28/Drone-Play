@@ -465,39 +465,66 @@ export class DroneWorkbench3D {
       pcb.receiveShadow = true;
       group.add(pcb);
 
-      // Signature brand accent trim stripe along left/right PCB perimeter
+      // Signature yellow mounting grommets on SpeedyBee F405 WING APP / gold rings on F405 V4
+      const ringColor =
+        profile.id === 'speedybee_f405_wing_app'
+          ? '#eab308'
+          : profile.id === 'speedybee_f405_v4'
+            ? '#ca8a04'
+            : '#ef4444';
+      const grommetMat = new THREE.MeshStandardMaterial({
+        color: ringColor,
+        roughness: 0.4,
+        metalness: 0.35,
+      });
+      const gx = profile.size.x / 2 - 0.34;
+      const gz = profile.id === 'speedybee_f405_wing_app' ? 1.38 : profile.size.z / 2 - 0.38;
+      for (const [mx, mz] of [
+        [-gx, -gz],
+        [gx, -gz],
+        [-gx, gz],
+        [gx, gz],
+      ]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.055, 8, 16), grommetMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(mx, profile.size.y / 2 + 0.03, mz);
+        group.add(ring);
+      }
+
+      // Brand accent stripe cleanly placed away from pad rows
       const accentMat = new THREE.MeshStandardMaterial({
         color: profile.accentColorHex,
         roughness: 0.35,
         metalness: 0.5,
       });
       const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(profile.size.x - 0.6, 0.04, 0.1),
+        new THREE.BoxGeometry(profile.size.x - 1.1, 0.04, 0.08),
         accentMat,
       );
       stripe.position.set(0, profile.size.y / 2 + 0.02, -0.98);
       group.add(stripe);
 
-      // Central MCU chip (STM32F405 or larger STM32H743)
-      const mcuSize = profile.id === 'tbs_lucid_h7_wing' ? 1.0 : 0.84;
+      // Central MCU chip (STM32F405 or STM32H743)
+      const mcuSize = profile.id === 'tbs_lucid_h7_wing' ? 0.96 : 0.8;
       const mcu = new THREE.Mesh(
-        new THREE.BoxGeometry(mcuSize, 0.12, mcuSize),
+        new THREE.BoxGeometry(mcuSize, 0.11, mcuSize),
         new THREE.MeshStandardMaterial({ color: '#0f1319', roughness: 0.3, metalness: 0.4 }),
       );
-      mcu.position.set(0, profile.size.y / 2 + 0.06, 0.05);
+      mcu.position.set(0, profile.size.y / 2 + 0.055, -0.05);
       group.add(mcu);
 
+      // Silver MicroSD slot (F405 V4 & F405 WING APP) or USB-C shell on west side
       const usbc = new THREE.Mesh(
-        new THREE.BoxGeometry(0.56, 0.2, 0.42),
+        new THREE.BoxGeometry(0.5, 0.18, 0.44),
         new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.25, metalness: 0.85 }),
       );
-      usbc.position.set(-profile.size.x / 2 + 0.35, profile.size.y / 2 + 0.08, 0.52);
+      usbc.position.set(-profile.size.x / 2 + 0.34, profile.size.y / 2 + 0.07, -0.05);
       group.add(usbc);
 
       const ledDefs: Array<[string, string, number]> = [
-        ['fc_pwr', '#22c55e', -0.45],
+        ['fc_pwr', '#22c55e', -0.42],
         ['fc_elrs', '#38bdf8', 0],
-        ['fc_gps', '#f59e0b', 0.45],
+        ['fc_gps', '#f59e0b', 0.42],
       ];
       for (const [key, col, xOff] of ledDefs) {
         const mat = new THREE.MeshStandardMaterial({
@@ -506,8 +533,8 @@ export class DroneWorkbench3D {
           emissiveIntensity: 0.04,
         });
         this.statusLeds.set(key, mat);
-        const led = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.18), mat);
-        led.position.set(xOff, profile.size.y / 2 + 0.06, 0.78);
+        const led = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.16), mat);
+        led.position.set(xOff, profile.size.y / 2 + 0.055, 0.52);
         group.add(led);
       }
 
@@ -515,10 +542,10 @@ export class DroneWorkbench3D {
         profile.pcbSilkscreen,
         profile.accentColorHex,
         profile.pcbColorHex,
-        Math.min(3.2, profile.size.x - 0.7),
-        0.44,
+        Math.min(2.9, profile.size.x - 0.85),
+        0.4,
       );
-      title.position.set(0, profile.size.y / 2 + 0.045, -0.62);
+      title.position.set(0, profile.size.y / 2 + 0.045, -0.66);
       group.add(title);
       return;
     }

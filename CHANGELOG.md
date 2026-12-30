@@ -2,6 +2,13 @@
 
 All notable changes to **Drone Play** are documented in this file.
 
+## [0.2.1-mvp] - 2026-12-30 (Test Candidate)
+
+### Changed
+- **Authentic SpeedyBee F405 V4 Pad Layout:** Matches the physical board diagram — Top-right ELRS UART2 (`GND · 4V5 · T2 · R2`), bottom-front GPS UART6 + I2C + VTX 9V (`SDA · SCL · G · 4V5 · T6 · R6 · 9V`), and bottom-rear ESC direct-solder bus (`GND · BAT · M1 · M2 · M3 · M4`).
+- **Authentic SpeedyBee F405 WING APP Pad Layout:** Tall 52×32mm vertical PCB with yellow grommets, exact top GPS + VTX row (`9V · SCL · 4V5 · T3 · R3 · GND · SDA`), lower-center ELRS header row right above PWM outputs (`T1 · R1 · 4V5 · GND`), and bottom PDB + PWM bus (`G · BAT+ · S1 · S2 · S3 · S4`).
+- **SpeedyBee BLS 55A 4-in-1 ESC Alignment:** Updated bottom XT60 polarity (`BAT-` left, `BAT+` right) and top ESC-to-FC harness (`GND · VBAT · S1 · S2 · S3 · S4`) to match the real BLS 55A silkscreen and align 1-to-1 straight under the FC.
+
 ## [0.2.0-mvp] - 2026-12-30 (Test Candidate)
 
 ### Added
