@@ -40,6 +40,8 @@ export interface FcBoardProfile {
   description: string;
   /** Real-world board silkscreen labels keyed by canonical FC pad ID */
   padLabels: Record<string, string>;
+  /** Exact local 3D pad positions on this specific physical PCB (1 unit = 10mm) */
+  padPositions: Record<string, Vec3>;
 }
 
 export interface GpsModuleProfile {
