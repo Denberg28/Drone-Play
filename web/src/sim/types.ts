@@ -4,6 +4,7 @@
 
 export type ComponentId =
   | 'battery'
+  | 'cap'
   | 'esc'
   | 'fc'
   | 'motor1'
@@ -23,9 +24,25 @@ export type FcBoardId =
 
 export type GpsModuleId = 'hglrc_m100' | 'walksnail_ws_m181';
 
+export type PackCells = 4 | 6;
+export type WireGauge = 12 | 18 | 28;
+export type SmokeStopperMode = 'off' | '1a' | '2a';
+
 export interface HardwareSelection {
   fcBoardId: FcBoardId;
   gpsModuleId: GpsModuleId;
+}
+
+export interface BetaflightConfig {
+  serialRxUart: number | null;
+  gpsUart: number | null;
+  vtxSaUart: number | null;
+  rxProtocol: 'CRSF' | 'SBUS' | 'IBUS';
+  propsOut: boolean;
+  motorReversed: Record<1 | 2 | 3 | 4, boolean>;
+  armAuxEnabled: boolean;
+  beeperAuxEnabled: boolean;
+  gpsRescueEnabled: boolean;
 }
 
 export interface FcBoardProfile {
@@ -40,6 +57,9 @@ export interface FcBoardProfile {
   size: Vec3;
   elrsUartLabel: string;
   gpsUartLabel: string;
+  elrsUartNum: number;
+  gpsUartNum: number;
+  vtxUartNum: number;
   description: string;
   /** Real-world board silkscreen labels keyed by canonical FC pad ID */
   padLabels: Record<string, string>;
@@ -63,6 +83,8 @@ export interface GpsModuleProfile {
 export type PadRole =
   | 'BAT_POS'
   | 'BAT_NEG'
+  | 'CAP_POS'
+  | 'CAP_NEG'
   | 'VBAT_IN'
   | 'VBAT_OUT'
   | 'GND'
@@ -148,6 +170,8 @@ export interface Wire {
   fromPadId: string;
   toPadId: string;
   color: WireColor;
+  /** Optional silicone wire gauge (12 AWG XT60 power, 18 AWG motors, 28 AWG signals) */
+  awg?: WireGauge;
   /** Optional user-placed bench routing waypoints (in world XZ / height Y) for Tap-to-Route */
   waypoints?: Vec3[];
   preplaced?: boolean;
@@ -163,6 +187,8 @@ export type FaultCode =
   | 'SIGNAL_MISMATCH'
   | 'VIDEO_SIGNAL_ERROR'
   | 'VTX_CONTROL_ERROR'
+  | 'WIRE_UNDERSIZED'
+  | 'CAPACITOR_MISSING'
   | 'MISSING_GROUND';
 
 export type FaultSeverity = 'critical' | 'warning';
@@ -214,18 +240,21 @@ export interface MotorStatus {
   componentId: ComponentId;
   phasesConnected: number;
   signalConnected: boolean;
-  /** Betaflight default props-in rotation: M1 CW, M2 CCW, M3 CCW, M4 CW */
+  /** Target Betaflight rotation (respects Props-In vs Props-Out) */
   expectedDirection: 'CW' | 'CCW';
-  /** Physical 3-phase spin direction derived from A/B/C wire permutation parity */
+  /** Effective 3-phase spin direction combining physical wire permutation + Betaflight software reverse */
   actualDirection: 'CW' | 'CCW' | null;
-  /** True when swapping any 2 of the 3 phase wires reverses the physical spin direction */
+  /** True when effective spin direction disagrees with expectedDirection */
   directionReversed: boolean;
+  /** True when motor is software-reversed in Betaflight Motors tab */
+  softwareReversed: boolean;
   spinning: boolean;
   faulted: boolean;
 }
 
 export interface SubsystemStatus {
   batteryAttached: boolean;
+  capacitorFiltered: boolean;
   escPowered: boolean;
   fcPowered: boolean;
   bec5vActive: boolean;
@@ -251,12 +280,19 @@ export interface SubsystemStatus {
   servoPowered: boolean;
   servoSignalLinked: boolean;
   servoActive: boolean;
+  bfPortsReady: boolean;
+  bfReceiverReady: boolean;
+  bfMotorsAligned: boolean;
+  bfModesReady: boolean;
+  bfConfigComplete: boolean;
   readyForBenchHover: boolean;
 }
 
 export interface SimulationReport {
   powered: boolean;
+  packCells: PackCells;
   smokeStopperEnabled: boolean;
+  smokeStopperMode: SmokeStopperMode;
   smokeStopperTripped: boolean;
   magicSmoke: boolean;
   batteryVoltage: number;

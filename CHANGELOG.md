@@ -2,6 +2,26 @@
 
 All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
 
+## [0.8.0-mvp] - 2026-12-30 (Test Candidate)
+
+### Added — Betaflight Configurator Companion, 4S/6S LiPo + Low-ESR 1000µF Capacitor, AWG Ampacity, 1A/2A/OFF Smoke Stopper & Blind Certification Exam Mode
+- **Betaflight Configurator Companion (`⚙ BF` — `Ports` · `Receiver` · `Motors` · `Modes`):**
+  - **`Ports`:** Configure `Serial RX` UART, `GPS (UBLOX)` UART, and `VTX SmartAudio` UART validated directly against the active Flight Controller board's real physical UARTs (`SpeedyBee F405 V4`: `UART2`/`6`/`1`, `SpeedyBee F405 WING APP`: `UART1`/`3`/`2`, `TBS Lucid H7 Wing`: `UART6`/`2`/`1`).
+  - **`Receiver`:** Select `CRSF (ELRS)` vs. `SBUS` / `IBUS` with live `THROTTLE`, `AUX1 ARM`, and `AUX2 PAN` channel bars.
+  - **`Motors`:** Switch **`Props-In`** vs. **`Props-Out`** layout and toggle per-motor **`FW Direction: NORMAL / REVERSED`** (`M1–M4`) — combining physical 3-phase wire swap parity with Betaflight/BLHeli_S software reversal (`effectiveFlip = hardwareReversed !== softwareReversed`) so swapped motor wires can be corrected in firmware without desoldering!
+  - **`Modes`:** Enable `ARM (AUX1)`, `BEEPER (AUX3)`, and `GPS RESCUE (AUX4)` with live readiness status chips (`PORTS · CRSF · MOTORS · ARM`) and `Save & Reboot FC`.
+- **Selectable 4S (`16.8V`) vs. 6S (`25.2V`) LiPo Pack & Low-ESR `1000µF 35V` Electrolytic Capacitor:**
+  - Added a 13th interactive 3D hardware component (`cap`): horizontal black anodized `1000µF 35V` Low-ESR radial capacitor with brushed aluminum vent cap, crisp white negative stripe (`CAP−` / `CAP+`), and tinned copper leads.
+  - Added one-tap **`4S PACK ⇄ 6S PACK`** toggle in the telemetry strip and Hardware Boards modal, updating the 3D LiPo badge (`4S 16.8V` ↔ `6S 25.2V`) and live UNI-T UT136B+ `V⎓ DC` readings (`25.20 V` on 6S).
+  - Enforced real-world polarized capacitor safety: reversing `CAP+`/`CAP−` triggers a critical `REVERSE_POLARITY` fault (pops cap), while running a **6S (`25.2V`)** pack without the Low-ESR capacitor wired across `ESC BAT+/BAT−` raises a `CAPACITOR_MISSING` voltage-spike warning.
+- **Wire Gauge (`12 AWG` / `18 AWG` / `28 AWG`) Ampacity & Selectable VIFLY Smoke Stopper (`1A` / `2A` / `OFF`):**
+  - Added a compact **`12G | 18G | 28G`** wire gauge selector in the bottom dock / landscape right studio rail that auto-selects the recommended gauge on first pad tap and scales 3D wire thickness (`0.095` / `0.068` / `0.044`).
+  - Enforced `WIRE_UNDERSIZED` fault checks: using thin `28 AWG` signal wire on main `XT60`/ESC battery leads triggers a critical overheat fault, and `28 AWG` on brushless motor phases triggers a warning.
+  - Upgraded the Smoke Stopper to cycle **`Stopper: 1A`** (ultra-safe first plug-in — trips safely if live motor draw exceeds `1.2 A`) → **`Stopper: 2A`** (bench idle motor test — trips on critical shorts or high throttle > `3.5 A`) → **`Stopper: OFF`** (direct LiPo).
+- **Blind Certification Exam Mode (`Exam` Tier — 3 Timed Blind Exams):**
+  - Added **3 Blind Certification Exams** (`Blind Exam I: Short, Cap & AWG Audit`, `Blind Exam II: Betaflight & Motor Setup`, and `Blind Master Exam III: 6S Freestyle Cert`) with Exam I unlocked immediately and sequential unlocking on pass (≥ `80%`).
+  - In Blind Exam Mode, 3D red fault glows, pad fault rings, spoiler fault cards, and free Guide Hints are **disabled** so technicians must diagnose faults authentically using the **UNI-T UT136B+** (`🔊 Cont`, `▶| Diode`, `Ω`, `V⎓ DC`), visual AWG thickness inspection, BLHeli motor beeps, and Betaflight Configurator — tracked by a live Exam Timer, Score (`0–100%`), and `Submit Exam` certification grading.
+
 ## [0.7.0-mvp] - 2026-12-30 (Test Candidate)
 
 ### Added & Fixed — Interactive UNI-T UT136B+ Multimeter (+/− 3D Probes), Landscape CAD Studio Layout & Zero-Fog Zoom

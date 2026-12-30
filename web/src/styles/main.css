@@ -1823,6 +1823,322 @@ body {
   border-color: #cbd5e1;
 }
 
+/* UI — Betaflight Configurator Button, 4S/6S Pack Button, AWG Selector & Blind Exam HUD */
+.pill-btn.pill-bf {
+  background: var(--excel-green-soft);
+  border-color: var(--excel-green);
+  color: var(--excel-green-dark);
+  font-weight: 800;
+  padding: 0 9px;
+}
+
+.pill-btn.pill-bf.bf-warn {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.tele-cell.tele-btn {
+  border: none;
+  border-right: 1px solid var(--excel-grid);
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.tele-cell.tele-btn:hover {
+  background: var(--excel-green-soft);
+}
+
+.tele-cell.tele-btn.pack-6s {
+  background: #eff6ff;
+}
+
+.tele-cell.tele-btn.pack-6s .tele-label {
+  color: var(--excel-green-dark);
+  font-weight: 800;
+}
+
+.exam-hud-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  background: #0f2a52;
+  color: #ffffff;
+  border: 1px solid #091d3b;
+}
+
+.exam-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.exam-badge {
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+}
+
+.exam-metric {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.exam-submit-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid #ffffff;
+  background: #ffffff;
+  color: #0f2a52;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.exam-submit-btn:active {
+  background: #dbeafe;
+}
+
+.exam-hud-note {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: #cbd5e1;
+}
+
+.bf-quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  background: var(--surface-cell-alt);
+  border: 1px solid var(--excel-grid);
+}
+
+.bf-quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.bf-chip {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  padding: 2px 5px;
+  border: 1px solid var(--excel-border);
+  background: var(--surface-cell);
+  color: var(--text-secondary);
+}
+
+.bf-chip.ok {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #14532d;
+}
+
+.bf-chip.warn {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.awg-selector {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--excel-border);
+  background: var(--surface-cell);
+  flex-shrink: 0;
+}
+
+.awg-btn {
+  height: 24px;
+  padding: 0 7px;
+  border: none;
+  border-right: 1px solid var(--excel-grid);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.awg-btn:last-child {
+  border-right: none;
+}
+
+.awg-btn.active {
+  background: var(--excel-green);
+  color: #ffffff;
+}
+
+.tier-badge.tier-exam {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #dc2626;
+}
+
+/* UI — Betaflight Configurator Companion Modal */
+.bf-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-cell);
+  border: 1px solid var(--excel-border);
+}
+
+.bf-note {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  padding: 6px 8px;
+  background: var(--surface-cell-alt);
+  border-left: 3px solid var(--excel-green);
+}
+
+.bf-port-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 1px solid var(--excel-grid);
+  background: var(--surface-cell-alt);
+}
+
+.bf-port-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bf-port-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.bf-port-sub {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.bf-select {
+  height: 30px;
+  min-width: 110px;
+  padding: 0 8px;
+  border: 1px solid var(--excel-border);
+  background: #ffffff;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.bf-motor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.bf-motor-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--excel-border);
+  background: var(--surface-cell-alt);
+}
+
+.bf-motor-card.mismatch {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.bf-motor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.bf-toggle-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--excel-border);
+  background: #ffffff;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bf-toggle-btn.on {
+  background: var(--excel-green);
+  border-color: var(--excel-green-dark);
+  color: #ffffff;
+}
+
+.bf-rx-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bf-rx-bar-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.bf-rx-track {
+  height: 12px;
+  background: var(--surface-bar);
+  border: 1px solid var(--excel-border);
+  position: relative;
+}
+
+.bf-rx-fill {
+  height: 100%;
+  background: var(--excel-green);
+}
+
+.bf-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--excel-border);
+  background: var(--surface-bar);
+  flex-shrink: 0;
+}
+
+.bf-footer-status {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
 /* UI — Mobile Portrait Smartphone Tweaks */
 @media (max-width: 680px) {
   .rank-tag {
@@ -1890,13 +2206,13 @@ body {
   }
 
   .pill-btn.pill-level-picker {
-    flex: 0 1 180px;
-    max-width: 185px;
+    flex: 0 1 170px;
+    max-width: 175px;
   }
 
   .pill-btn.pill-board-picker {
-    flex: 0 1 170px;
-    max-width: 175px;
+    flex: 0 1 155px;
+    max-width: 160px;
   }
 
   .rank-tag {
@@ -1977,15 +2293,22 @@ body {
   .hud-bottom .dock-swatches {
     flex-direction: column;
     align-items: stretch;
-    gap: 4px;
+    gap: 5px;
     padding: 0 0 6px;
     border-bottom: 1px solid var(--excel-grid);
     background: transparent;
   }
 
-  .hud-bottom .dock-micro-label {
-    font-size: 8.5px;
-    min-width: 0;
+  .hud-bottom .awg-selector {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+  }
+
+  .hud-bottom .awg-btn {
+    height: 22px;
+    padding: 0 2px;
+    font-size: 9.5px;
   }
 
   .hud-bottom .color-swatches {

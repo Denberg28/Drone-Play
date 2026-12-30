@@ -605,4 +605,163 @@ describe('Drone Play Circuit & Fault Engine', () => {
     expect(i2cOhm.lcdPrimary).toBe('4.70');
     expect(i2cOhm.lcdUnit).toBe('kΩ');
   });
+
+  it('validates 6S (25.2V) LiPo voltage, Low-ESR 1000uF capacitor polarity & missing-cap warning', () => {
+    // 6S without capacitor warns CAPACITOR_MISSING and measures 25.20V on UT136B+
+    const noCap6s = simulateCircuit(CLEAN_POWER_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      packCells: 6,
+    });
+    expect(noCap6s.batteryVoltage).toBe(25.2);
+    expect(noCap6s.subsystems.capacitorFiltered).toBe(false);
+    expect(noCap6s.faults.some((f) => f.code === 'CAPACITOR_MISSING')).toBe(true);
+
+    const v6s = measureWithMultimeter(CLEAN_POWER_WIRES, {
+      dialMode: 'VDC',
+      redPadId: 'esc:bat_pos',
+      blackPadId: 'esc:bat_neg',
+      powered: true,
+      smokeStopperEnabled: true,
+      packCells: 6,
+    });
+    expect(v6s.lcdPrimary).toBe('25.20');
+
+    // Clean Low-ESR capacitor clears 6S warning
+    const goodCap6s = simulateCircuit(
+      [
+        ...CLEAN_POWER_WIRES,
+        { id: 'cp', fromPadId: 'cap:pos', toPadId: 'esc:bat_pos', color: 'red', awg: 12 },
+        { id: 'cn', fromPadId: 'cap:neg', toPadId: 'esc:bat_neg', color: 'black', awg: 12 },
+      ],
+      { powered: true, smokeStopperEnabled: true, packCells: 6 },
+    );
+    expect(goodCap6s.faults).toHaveLength(0);
+    expect(goodCap6s.subsystems.capacitorFiltered).toBe(true);
+
+    // Reversed Low-ESR capacitor triggers critical REVERSE_POLARITY and pops capacitor without stopper
+    const revCap = simulateCircuit(
+      [
+        ...CLEAN_POWER_WIRES,
+        { id: 'cp_rev', fromPadId: 'cap:pos', toPadId: 'esc:bat_neg', color: 'red', awg: 12 },
+        { id: 'cn_rev', fromPadId: 'cap:neg', toPadId: 'esc:bat_pos', color: 'black', awg: 12 },
+      ],
+      { powered: true, smokeStopperEnabled: false, packCells: 6 },
+    );
+    expect(revCap.faults.some((f) => f.code === 'REVERSE_POLARITY' && f.affectedComponents.includes('cap'))).toBe(true);
+    expect(revCap.magicSmoke).toBe(true);
+    expect(revCap.damagedComponents).toContain('cap');
+  });
+
+  it('enforces wire gauge (AWG) ampacity safety and selectable 1A / 2A / OFF Smoke Stopper current limits', () => {
+    const thinBat = simulateCircuit(
+      [
+        { id: 'b1', fromPadId: 'battery:pos', toPadId: 'esc:bat_pos', color: 'red', awg: 28 },
+        { id: 'b2', fromPadId: 'battery:neg', toPadId: 'esc:bat_neg', color: 'black', awg: 12 },
+      ],
+      { powered: true, smokeStopperEnabled: true, smokeStopperMode: '1a' },
+    );
+    expect(thinBat.faults.some((f) => f.code === 'WIRE_UNDERSIZED' && f.severity === 'critical')).toBe(true);
+    expect(thinBat.smokeStopperTripped).toBe(true);
+
+    const thinMotor = simulateCircuit(
+      [
+        ...CLEAN_POWER_WIRES,
+        { id: 'm1a', fromPadId: 'motor1:a', toPadId: 'esc:m1_a', color: 'orange', awg: 28 },
+        { id: 'm1b', fromPadId: 'motor1:b', toPadId: 'esc:m1_b', color: 'orange', awg: 18 },
+        { id: 'm1c', fromPadId: 'motor1:c', toPadId: 'esc:m1_c', color: 'orange', awg: 18 },
+      ],
+      { powered: true, smokeStopperEnabled: true, smokeStopperMode: '2a' },
+    );
+    expect(thinMotor.faults.some((f) => f.code === 'WIRE_UNDERSIZED' && f.severity === 'warning')).toBe(true);
+
+    // 1A Smoke Stopper allows bare FC+ESC (~0.40A), but trips safely on 4-motor spin (~2.2A)
+    const bare1a = simulateCircuit(CLEAN_POWER_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      smokeStopperMode: '1a',
+    });
+    expect(bare1a.smokeStopperTripped).toBe(false);
+    expect(bare1a.subsystems.fcPowered).toBe(true);
+
+    const full1a = simulateCircuit(CLEAN_FULL_QUAD_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      smokeStopperMode: '1a',
+    });
+    expect(full1a.smokeStopperTripped).toBe(true);
+    expect(full1a.batteryVoltage).toBe(0);
+
+    // 2A Smoke Stopper allows 4-motor idle spin (~2.2A), but trips safely at high throttle (60% -> ~9A)
+    const full2aIdle = simulateCircuit(CLEAN_FULL_QUAD_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      smokeStopperMode: '2a',
+    });
+    expect(full2aIdle.smokeStopperTripped).toBe(false);
+    expect(full2aIdle.subsystems.motors.every((m) => m.spinning)).toBe(true);
+
+    const full2aHighThrottle = simulateCircuit(CLEAN_FULL_QUAD_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      smokeStopperMode: '2a',
+      txState: { bound: true, armed: true, throttlePct: 60 },
+    });
+    expect(full2aHighThrottle.smokeStopperTripped).toBe(true);
+  });
+
+  it('evaluates Betaflight Configurator Ports, CRSF Receiver, Props-Out, software motor reversal, and ARM Modes', () => {
+    // CLEAN_FULL_QUAD_WIRES has M2 physically swapped (A<->C => reversed CW instead of CCW)
+    const unconf = simulateCircuit(CLEAN_FULL_QUAD_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      betaflightConfig: {
+        serialRxUart: null,
+        gpsUart: null,
+        vtxSaUart: null,
+        rxProtocol: 'SBUS',
+        propsOut: false,
+        motorReversed: { 1: false, 2: false, 3: false, 4: false },
+        armAuxEnabled: false,
+        beeperAuxEnabled: false,
+        gpsRescueEnabled: false,
+      },
+      txState: { bound: true, armed: true, throttlePct: 20 },
+    });
+    expect(unconf.subsystems.bfPortsReady).toBe(false);
+    expect(unconf.subsystems.bfReceiverReady).toBe(false);
+    expect(unconf.subsystems.bfMotorsAligned).toBe(false);
+    expect(unconf.subsystems.bfModesReady).toBe(false);
+    expect(unconf.subsystems.txBound).toBe(false);
+    expect(unconf.subsystems.txArmed).toBe(false);
+
+    // Enabling software reverse on M2 fixes M2's swapped wires in firmware without resoldering!
+    const configured = simulateCircuit(CLEAN_FULL_QUAD_WIRES, {
+      powered: true,
+      smokeStopperEnabled: true,
+      hardware: { fcBoardId: 'speedybee_f405_v4', gpsModuleId: 'hglrc_m100' },
+      betaflightConfig: {
+        serialRxUart: 2,
+        gpsUart: 6,
+        vtxSaUart: 1,
+        rxProtocol: 'CRSF',
+        propsOut: false,
+        motorReversed: { 1: false, 2: true, 3: false, 4: false },
+        armAuxEnabled: true,
+        beeperAuxEnabled: true,
+        gpsRescueEnabled: true,
+      },
+      txState: { bound: true, armed: true, throttlePct: 20 },
+    });
+    expect(configured.subsystems.bfPortsReady).toBe(true);
+    expect(configured.subsystems.bfReceiverReady).toBe(true);
+    expect(configured.subsystems.bfMotorsAligned).toBe(true);
+    expect(configured.subsystems.bfModesReady).toBe(true);
+    expect(configured.subsystems.bfConfigComplete).toBe(true);
+    expect(configured.subsystems.motors[1].actualDirection).toBe('CCW');
+    expect(configured.subsystems.motors[1].directionReversed).toBe(false);
+    expect(configured.subsystems.motors[1].softwareReversed).toBe(true);
+    expect(configured.subsystems.txBound).toBe(true);
+    expect(configured.subsystems.txArmed).toBe(true);
+  });
 });

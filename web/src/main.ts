@@ -20,6 +20,7 @@ import {
   isLevelUnlocked,
   loadProgress,
   purchaseOrEquipShopItem,
+  recordExamResult,
   recordLevelCompletion,
   saveProgress,
   type PlayerProgress,
@@ -27,27 +28,35 @@ import {
 import { getNextWireHint } from './game/wireHints';
 import { measureWithMultimeter, runContinuityCheck, simulateCircuit } from './sim/circuitEngine';
 import {
+  createDefaultBetaflightConfig,
   FC_BOARD_LIST,
   FC_BOARD_PROFILES,
   getEffectivePadLabel,
+  getPackFullVoltage,
   getPadFunctionNote,
+  getRecommendedWireGauge,
   GPS_MODULE_LIST,
   GPS_MODULE_PROFILES,
   PAD_BY_ID,
   WIRE_COLOR_HEX,
   WIRE_COLOR_LABELS,
+  WIRE_GAUGE_META,
 } from './sim/hardwareCatalog';
 import type {
+  BetaflightConfig,
   FcBoardId,
   GpsModuleId,
   HardwareSelection,
   MultimeterDialMode,
   MultimeterReading,
+  PackCells,
   RadioTxState,
   SimulationReport,
+  SmokeStopperMode,
   Vec3,
   Wire,
   WireColor,
+  WireGauge,
 } from './sim/types';
 import {
   DroneWorkbench3D,
@@ -56,11 +65,13 @@ import {
 } from './scene/DroneWorkbench3D';
 
 /* App — Main interactive workbench controller
-   Owns active level session, Tap-to-Route waypoints, real FC/GPS board selection,
-   UNI-T UT136B+ digital multimeter with 3D +/- probes, RC Radio Transmitter, CW/CCW indicators, 9g servo, and shop. */
+   Owns active level/exam session, Tap-to-Route waypoints, AWG gauges, 4S/6S LiPo + 1000µF Cap,
+   Betaflight Configurator companion, UNI-T UT136B+ digital multimeter with 3D +/- probes,
+   selectable 1A/2A/OFF Smoke Stopper, RC Radio Transmitter, CW/CCW indicators, 9g servo, and shop. */
 
 const WIRE_COLORS: WireColor[] = ['red', 'black', 'yellow', 'green', 'blue', 'white', 'orange'];
 const VTX_SA_PRESETS = ['R1 · 25mW', 'R4 · 200mW', 'R8 · 800mW'];
+type BfTabId = 'ports' | 'receiver' | 'motors' | 'modes';
 
 class DronePlayApp {
   private workbench: DroneWorkbench3D;
@@ -72,12 +83,25 @@ class DronePlayApp {
 
   private toolMode: BenchToolMode = 'wire';
   private selectedColor: WireColor = 'red';
+  private selectedAwg: WireGauge = 12;
   private activeFromPadId: string | null = null;
   private activeWaypoints: Vec3[] = [];
   private selectedWireId: string | null = null;
 
   private powered = false;
-  private smokeStopperEnabled = true;
+  private packCells: PackCells = this.progress.selectedPackCells ?? 4;
+  private smokeStopperMode: SmokeStopperMode = '2a';
+  private betaflightConfig: BetaflightConfig = createDefaultBetaflightConfig(
+    this.progress.selectedFcBoardId,
+    true,
+  );
+  private activeBfTab: BfTabId = 'ports';
+
+  // Blind Certification Exam state
+  private examStartMs = 0;
+  private examElapsedSec = 0;
+  private examMistakes = 0;
+  private examTimerInterval: number | null = null;
 
   // UNI-T UT136B+ Digital Multimeter state
   private meterOpen = false;
@@ -115,6 +139,7 @@ class DronePlayApp {
   // Cached DOM references
   private elLevelLabel = document.getElementById('hud-level-label')!;
   private elBoardLabel = document.getElementById('hud-board-label')!;
+  private btnBetaflight = document.getElementById('btn-betaflight')!;
   private elProgressChip = document.getElementById('hud-progress-chip')!;
   private elCoins = document.getElementById('hud-coins')!;
   private elRank = document.getElementById('hud-rank')!;
@@ -122,9 +147,15 @@ class DronePlayApp {
   private elMissionSubtitle = document.getElementById('mission-subtitle')!;
   private elMissionBody = document.getElementById('mission-body')!;
   private elCompactState = document.getElementById('compact-state-pill')!;
+  private elExamHudBar = document.getElementById('exam-hud-bar')!;
+  private elExamTimer = document.getElementById('exam-timer')!;
+  private elExamScore = document.getElementById('exam-score')!;
+  private btnPackToggle = document.getElementById('btn-pack-toggle')!;
+  private elTelePackLabel = document.getElementById('tele-pack-label')!;
   private elTeleVolts = document.getElementById('tele-volts')!;
   private elTeleAmps = document.getElementById('tele-amps')!;
   private elTeleState = document.getElementById('tele-state')!;
+  private elBfQuickBar = document.getElementById('bf-quick-bar')!;
   private elMotorDirBar = document.getElementById('motor-dir-bar')!;
   private elTxBar = document.getElementById('tx-control-bar')!;
   private elTxLinkBadge = document.getElementById('tx-link-badge')!;
@@ -147,6 +178,7 @@ class DronePlayApp {
   private elFaultSection = document.getElementById('fault-section')!;
   private elFaultList = document.getElementById('fault-list')!;
   private elObjectiveList = document.getElementById('objective-list')!;
+  private btnHint = document.getElementById('btn-hint')!;
   private elHintBox = document.getElementById('hint-box')!;
   private elRealWorldTip = document.getElementById('real-world-tip')!;
   private elRouteBar = document.getElementById('route-bar')!;
@@ -169,12 +201,14 @@ class DronePlayApp {
   private elMeterBtnLabel = document.getElementById('meter-btn-label')!;
 
   private btnPower = document.getElementById('btn-power')!;
+  private elPowerKicker = document.getElementById('power-kicker')!;
   private elPowerLabel = document.getElementById('power-label')!;
   private btnSmokeStopper = document.getElementById('btn-smoke-stopper')!;
   private elStopperLabel = document.getElementById('stopper-label')!;
 
   private modalBackdrop = document.getElementById('modal-backdrop')!;
   private modalBoards = document.getElementById('modal-boards')!;
+  private modalBetaflight = document.getElementById('modal-betaflight')!;
   private modalLevels = document.getElementById('modal-levels')!;
   private modalReference = document.getElementById('modal-reference')!;
   private modalShop = document.getElementById('modal-shop')!;
@@ -206,6 +240,22 @@ class DronePlayApp {
     this.applyHardwareSelection();
     this.applyShopCosmetics();
     this.loadLevel(LEVELS[0].id);
+  }
+
+  private get smokeStopperEnabled(): boolean {
+    return this.smokeStopperMode !== 'off';
+  }
+
+  private getSimOptions() {
+    return {
+      powered: this.powered,
+      smokeStopperEnabled: this.smokeStopperEnabled,
+      smokeStopperMode: this.smokeStopperMode,
+      packCells: this.packCells,
+      betaflightConfig: this.betaflightConfig,
+      hardware: this.getHardwareSelection(),
+      txState: this.txState,
+    };
   }
 
   private getHardwareSelection(): HardwareSelection {
@@ -250,9 +300,47 @@ class DronePlayApp {
     }
   }
 
+  private selectWireGauge(awg: WireGauge, silent = false): void {
+    this.selectedAwg = awg;
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#awg-selector .awg-btn');
+    buttons.forEach((b) => b.classList.toggle('active', Number(b.dataset.awg) === awg));
+    if (!silent) {
+      const meta = WIRE_GAUGE_META[awg];
+      benchAudio.playPadSelect();
+      this.showToast(`Wire Gauge: ${meta.label} (${meta.purpose})`);
+    }
+  }
+
   private bindUiEvents(): void {
     document.getElementById('btn-levels')!.addEventListener('click', () => this.openLevelsModal());
     document.getElementById('btn-boards')!.addEventListener('click', () => this.openBoardsModal());
+    this.btnBetaflight.addEventListener('click', () => this.openBetaflightModal());
+    document.getElementById('btn-open-bf-inline')!.addEventListener('click', () => this.openBetaflightModal());
+    document.getElementById('btn-bf-save')!.addEventListener('click', () => {
+      this.closeModals();
+      benchAudio.playMotorBeaconChirp();
+      androidBridge.hapticSuccess();
+      this.showToast('Betaflight configuration saved & FC rebooted!');
+      this.recomputeAndRender();
+    });
+    document.querySelectorAll<HTMLButtonElement>('#bf-tabs .filter-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = (btn.dataset.bfTab ?? 'ports') as BfTabId;
+        this.activeBfTab = tab;
+        this.renderBetaflightModalBody();
+      });
+    });
+
+    this.btnPackToggle.addEventListener('click', () => this.togglePackCells());
+    document.getElementById('btn-submit-exam')!.addEventListener('click', () => this.handleSubmitExam());
+
+    document.querySelectorAll<HTMLButtonElement>('#awg-selector .awg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const awg = Number(btn.dataset.awg) as WireGauge;
+        this.selectWireGauge(awg);
+      });
+    });
+
     document.getElementById('btn-shop')!.addEventListener('click', () => this.openShopModal());
     document.getElementById('btn-open-ref-sheet')!.addEventListener('click', () => this.openReferenceSheetModal());
 
@@ -298,7 +386,7 @@ class DronePlayApp {
       this.showToast('Bench reset to level start');
     });
 
-    document.getElementById('btn-hint')!.addEventListener('click', () => this.triggerGuideHint());
+    this.btnHint.addEventListener('click', () => this.triggerGuideHint());
 
     // RC Radio Transmitter Controls
     this.btnTxBind.addEventListener('click', () => this.handleTxBindToggle());
@@ -346,7 +434,7 @@ class DronePlayApp {
     document.getElementById('btn-ut-quick-xt60')!.addEventListener('click', () => this.runQuickXt60Probe());
     document.getElementById('btn-ut-clear')!.addEventListener('click', () => this.clearMeterProbes());
 
-    this.btnSmokeStopper.addEventListener('click', () => this.toggleSmokeStopper());
+    this.btnSmokeStopper.addEventListener('click', () => this.cycleSmokeStopper());
     this.btnPower.addEventListener('click', () => this.togglePower());
 
     document.querySelectorAll('.modal-close').forEach((btn) =>
@@ -359,9 +447,9 @@ class DronePlayApp {
     document.getElementById('btn-complete-next')!.addEventListener('click', () => {
       this.closeModals();
       const next = LEVELS.find((l) => l.number === this.activeLevel.number + 1);
-      if (next) {
+      if (next && isLevelUnlocked(this.progress, next.id)) {
         this.loadLevel(next.id);
-      } else if (areAllExercisesCompleted(this.progress)) {
+      } else if (!this.activeLevel.isExam && areAllExercisesCompleted(this.progress)) {
         this.loadLevel('ref-full-build');
       }
     });
@@ -405,7 +493,57 @@ class DronePlayApp {
     );
   }
 
+  private stopExamTimer(): void {
+    if (this.examTimerInterval !== null) {
+      window.clearInterval(this.examTimerInterval);
+      this.examTimerInterval = null;
+    }
+  }
+
+  private formatExamTime(sec: number): string {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  private computeLiveExamScore(): number {
+    const penalty = this.examMistakes * 10 + (this.telemetry.hadMagicSmoke ? 25 : 0);
+    return Math.max(0, 100 - penalty);
+  }
+
+  private updateExamHudStrip(): void {
+    if (!this.activeLevel.isExam) {
+      this.elExamHudBar.classList.add('hidden');
+      return;
+    }
+    this.elExamHudBar.classList.remove('hidden');
+    this.elExamTimer.textContent = this.formatExamTime(this.examElapsedSec);
+    this.elExamScore.textContent = `${this.computeLiveExamScore()}%`;
+  }
+
+  private setPackCells(cells: PackCells, persist = true): void {
+    this.packCells = cells;
+    if (persist) {
+      this.progress = { ...this.progress, selectedPackCells: cells };
+      saveProgress(this.progress);
+    }
+    this.workbench.setPackCells(cells);
+    benchAudio.playMeterDialClick();
+    androidBridge.hapticTick();
+    this.showToast(
+      cells === 6
+        ? '6S LiPo (25.2V) installed — solder 1000µF 35V Low-ESR Cap on ESC!'
+        : '4S LiPo (16.8V) pack installed.',
+    );
+    this.recomputeAndRender();
+  }
+
+  private togglePackCells(): void {
+    this.setPackCells(this.packCells === 4 ? 6 : 4, true);
+  }
+
   private loadLevel(levelId: string): void {
+    this.stopExamTimer();
     this.activeLevel = getLevelById(levelId);
     this.wires = this.activeLevel.starterWires.map((w) => ({
       ...w,
@@ -417,6 +555,26 @@ class DronePlayApp {
     this.activeWaypoints = [];
     this.selectedWireId = null;
     this.levelCompletedShown = false;
+
+    this.packCells = this.activeLevel.defaultPackCells ?? this.progress.selectedPackCells ?? 4;
+    this.workbench.setPackCells(this.packCells);
+    this.workbench.setBlindExamMode(Boolean(this.activeLevel.blindExam));
+
+    this.betaflightConfig = createDefaultBetaflightConfig(
+      this.progress.selectedFcBoardId,
+      !this.activeLevel.initialBetaflightUnconfigured,
+    );
+
+    this.examMistakes = 0;
+    this.examElapsedSec = 0;
+    if (this.activeLevel.isExam) {
+      this.examStartMs = Date.now();
+      this.examTimerInterval = window.setInterval(() => {
+        this.examElapsedSec = Math.floor((Date.now() - this.examStartMs) / 1000);
+        this.updateExamHudStrip();
+      }, 1000);
+    }
+
     this.txVtxPresetIdx = 0;
     this.txState = {
       bound: false,
@@ -469,8 +627,8 @@ class DronePlayApp {
     const bends = this.activeWaypoints.length;
     this.elRouteStatus.textContent =
       bends > 0
-        ? `Routing ${lbl} (${bends} bend${bends > 1 ? 's' : ''}) — tap destination pad`
-        : `Routing ${lbl} — tap mat to bend, or tap target pad`;
+        ? `Routing ${lbl} (${this.selectedAwg} AWG · ${bends} bend${bends > 1 ? 's' : ''}) — tap target pad`
+        : `Routing ${lbl} (${this.selectedAwg} AWG) — tap mat to bend, or tap target pad`;
     this.elRouteBar.classList.remove('hidden');
   }
 
@@ -544,6 +702,7 @@ class DronePlayApp {
       this.activeFromPadId = padId;
       this.activeWaypoints = [];
       this.selectWireColor(pad.recommendedColor);
+      this.selectWireGauge(getRecommendedWireGauge(padId), true);
       benchAudio.playPadSelect();
       androidBridge.hapticTick();
       this.syncRouteOverlay();
@@ -573,6 +732,7 @@ class DronePlayApp {
       fromPadId: this.activeFromPadId,
       toPadId: padId,
       color: this.selectedColor,
+      awg: this.selectedAwg,
       waypoints: this.activeWaypoints.length > 0 ? this.activeWaypoints.map((p) => ({ ...p })) : undefined,
     });
 
@@ -587,7 +747,7 @@ class DronePlayApp {
 
     benchAudio.playSolderSnap();
     androidBridge.hapticTick();
-    this.showToast(`Soldered ${fromLabel} ↔ ${label}`);
+    this.showToast(`Soldered ${fromLabel} ↔ ${label} (${this.selectedAwg} AWG)`);
     this.recomputeAndRender();
   }
 
@@ -617,7 +777,8 @@ class DronePlayApp {
     this.selectedWireId = wireId;
     this.workbench.setSelectedWire(wireId);
     benchAudio.playPadSelect();
-    this.elProbeBanner.innerHTML = `<strong>WIRE INSPECT:</strong> ${fromPad?.componentId.toUpperCase()} ${fromLabel} ↔ ${toPad?.componentId.toUpperCase()} ${toLabel} (${wire.color}). <button id="btn-inline-cut" class="text-btn" type="button">Cut Wire</button>`;
+    const awgTag = wire.awg ? `${wire.awg} AWG` : 'auto AWG';
+    this.elProbeBanner.innerHTML = `<strong>WIRE INSPECT:</strong> ${fromPad?.componentId.toUpperCase()} ${fromLabel} ↔ ${toPad?.componentId.toUpperCase()} ${toLabel} (${wire.color}, ${awgTag}). <button id="btn-inline-cut" class="text-btn" type="button">Cut Wire</button>`;
     this.elProbeBanner.classList.remove('hidden');
     this.setPanelCollapsed(false);
     document.getElementById('btn-inline-cut')?.addEventListener('click', () => {
@@ -698,9 +859,7 @@ class DronePlayApp {
         dialMode: this.meterDial,
         redPadId: this.meterRedPadId,
         blackPadId: this.meterBlackPadId,
-        powered: this.powered,
-        smokeStopperEnabled: this.smokeStopperEnabled,
-        hardware: this.getHardwareSelection(),
+        ...this.getSimOptions(),
       });
     } else {
       this.meterHeldReading = null;
@@ -784,7 +943,7 @@ class DronePlayApp {
       this.elContinuityBanner.classList.remove('hidden', 'pass', 'fail');
       this.elContinuityBanner.classList.add(res.passed ? 'pass' : 'fail');
       this.elContinuityBanner.innerHTML = `<strong>UT136B+ XT60 CHECK: ${res.resistanceLabel}</strong><br/>${res.summary}`;
-      if (!res.passed) {
+      if (!res.passed && !this.activeLevel.blindExam) {
         this.workbench.setHintPads(res.shortedPadIds);
       }
     }
@@ -808,9 +967,7 @@ class DronePlayApp {
             dialMode: this.meterDial,
             redPadId: this.meterRedPadId,
             blackPadId: this.meterBlackPadId,
-            powered: this.powered,
-            smokeStopperEnabled: this.smokeStopperEnabled,
-            hardware: this.getHardwareSelection(),
+            ...this.getSimOptions(),
           });
 
     // Update dial & sub-mode highlights
@@ -866,15 +1023,27 @@ class DronePlayApp {
     }
   }
 
-  private toggleSmokeStopper(): void {
-    this.smokeStopperEnabled = !this.smokeStopperEnabled;
-    this.btnSmokeStopper.classList.toggle('active', this.smokeStopperEnabled);
-    this.btnSmokeStopper.setAttribute('aria-pressed', String(this.smokeStopperEnabled));
-    this.elStopperLabel.textContent = `Stopper: ${this.smokeStopperEnabled ? 'ON' : 'OFF'}`;
+  private cycleSmokeStopper(): void {
+    const order: SmokeStopperMode[] = ['1a', '2a', 'off'];
+    const idx = order.indexOf(this.smokeStopperMode);
+    this.smokeStopperMode = order[(idx + 1) % order.length];
+    const active = this.smokeStopperMode !== 'off';
+    this.btnSmokeStopper.classList.toggle('active', active);
+    this.btnSmokeStopper.setAttribute('aria-pressed', String(active));
+    this.elStopperLabel.textContent =
+      this.smokeStopperMode === '1a'
+        ? 'Stopper: 1A'
+        : this.smokeStopperMode === '2a'
+          ? 'Stopper: 2A'
+          : 'Stopper: OFF';
     benchAudio.playPadSelect();
     androidBridge.hapticTick();
-    if (!this.smokeStopperEnabled) {
-      this.showToast('Warning: Smoke Stopper OFF — shorts will burn hardware!');
+    if (this.smokeStopperMode === '1a') {
+      this.showToast('VIFLY 1A Mode: Ultra-safe first plug-in (trips if motors draw >1.2A)');
+    } else if (this.smokeStopperMode === '2a') {
+      this.showToast('VIFLY 2A Mode: Allows idle bench motor test (trips on high throttle or short)');
+    } else {
+      this.showToast('Warning: Smoke Stopper OFF — direct LiPo! Shorts will burn hardware!');
     }
     this.recomputeAndRender();
   }
@@ -884,7 +1053,12 @@ class DronePlayApp {
     if (report.smokeStopperTripped) {
       benchAudio.playSmokeStopperTrip();
       androidBridge.hapticFault();
-      this.showToast('SMOKE STOPPER TRIPPED! Relay cut power — fix critical fault.');
+      const overcurrentOnly = report.faults.every((f) => f.severity !== 'critical');
+      this.showToast(
+        overcurrentOnly
+          ? `VIFLY ${this.smokeStopperMode.toUpperCase()} LIMITER TRIPPED! Load exceeded current limit — switch to 2A or OFF.`
+          : 'SMOKE STOPPER TRIPPED! Relay cut power — fix critical fault.',
+      );
       return;
     }
 
@@ -912,7 +1086,11 @@ class DronePlayApp {
     if (report.faults.length > 0) {
       benchAudio.playDshotWarningBeeps();
       androidBridge.hapticFault();
-      this.showToast('3 ESC beeps + DShot warning tone! Inspect UART/I2C/signal fault.');
+      this.showToast(
+        this.activeLevel.blindExam
+          ? 'ESC warning beep! Check wiring, capacitor, AWG & Betaflight blindly.'
+          : '3 ESC beeps + DShot warning tone! Inspect UART/I2C/signal fault.',
+      );
       return;
     }
 
@@ -924,21 +1102,16 @@ class DronePlayApp {
     if (fullFcAndSignalOk) {
       benchAudio.playMotorFullStartupBeeps();
       androidBridge.hapticSuccess();
-      this.showToast('5-Tone BLHeli Motor Beep OK! ESC power + FC signal locked.');
+      this.showToast(`5-Tone BLHeli Motor Beep OK (${this.packCells}S)! ESC power + FC signal locked.`);
     } else {
       benchAudio.playMotorEscOnlyBeeps();
       androidBridge.hapticTick();
-      this.showToast('3 ESC Beeps ONLY! ESC has 4S power, but FC power or S1–S4 signal is missing.');
+      this.showToast(`3 ESC Beeps ONLY! ESC has ${this.packCells}S power, but FC power or S1–S4 signal is missing.`);
     }
   }
 
   private triggerMotorBeepDiagnostic(): void {
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: this.getHardwareSelection(),
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
     if (!this.powered) {
       benchAudio.playMotorBeaconChirp();
       this.showToast('Power ON to hear live BLHeli motor startup & fault beep diagnostics!');
@@ -948,16 +1121,17 @@ class DronePlayApp {
   }
 
   private handleTxBindToggle(): void {
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: this.getHardwareSelection(),
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
     if (!this.powered || !report.subsystems.elrsLinked || report.faults.length > 0) {
       benchAudio.playContinuityShortBeep();
       androidBridge.hapticFault();
       this.showToast('Power ON with clean ELRS RX wiring (4V5, G, crossed TX↔RX) first!');
+      return;
+    }
+    if (!report.subsystems.bfPortsReady || !report.subsystems.bfReceiverReady) {
+      benchAudio.playContinuityShortBeep();
+      androidBridge.hapticFault();
+      this.showToast('Open BF Config first: set Serial RX UART & CRSF Receiver protocol!');
       return;
     }
     this.txState.bound = !this.txState.bound;
@@ -978,15 +1152,15 @@ class DronePlayApp {
   }
 
   private handleTxArmToggle(): void {
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: this.getHardwareSelection(),
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
     if (!report.subsystems.txBound || report.faults.length > 0) {
       benchAudio.playPadSelect();
       this.showToast('Bind 2.4GHz Radio Transmitter cleanly before ARMing!');
+      return;
+    }
+    if (!report.subsystems.bfModesReady) {
+      benchAudio.playContinuityShortBeep();
+      this.showToast('Open BF Config → Modes tab and enable ARM (AUX1) first!');
       return;
     }
     this.txState.armed = !this.txState.armed;
@@ -1024,12 +1198,7 @@ class DronePlayApp {
   }
 
   private handleTxVtxCycle(): void {
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: this.getHardwareSelection(),
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
     if (!report.subsystems.txBound) {
       this.showToast('Bind Radio Transmitter first to send SmartAudio commands!');
       return;
@@ -1050,12 +1219,7 @@ class DronePlayApp {
 
   private handleTxAuxInput(): void {
     const deg = Number(this.elTxAuxSlider.value);
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: this.getHardwareSelection(),
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
     if (!report.subsystems.txBound || !report.subsystems.servoActive) {
       this.elTxAuxSlider.value = '0';
       this.elTxAuxVal.textContent = '0°';
@@ -1086,17 +1250,22 @@ class DronePlayApp {
       this.elTxThrottleVal.textContent = '0%';
       this.workbench.setRadioThrottleSpeed(0, false);
     }
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: this.getHardwareSelection(),
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
 
     if (this.powered) {
-      if (report.smokeStopperTripped) this.telemetry.smokeStopperProtected = true;
-      if (report.magicSmoke) this.telemetry.hadMagicSmoke = true;
-      if (report.faults.length > 0) this.setPanelCollapsed(false);
+      if (report.smokeStopperTripped) {
+        this.telemetry.smokeStopperProtected = true;
+        if (this.activeLevel.isExam && report.faults.some((f) => f.severity === 'critical')) {
+          this.examMistakes++;
+        }
+      }
+      if (report.magicSmoke) {
+        this.telemetry.hadMagicSmoke = true;
+        if (this.activeLevel.isExam) this.examMistakes++;
+      }
+      if (report.faults.length > 0 && !this.activeLevel.blindExam) {
+        this.setPanelCollapsed(false);
+      }
       this.playMotorDiagnosticAudio(report);
     } else {
       benchAudio.playWireCut();
@@ -1106,14 +1275,67 @@ class DronePlayApp {
     this.recomputeAndRender();
   }
 
+  private handleSubmitExam(): void {
+    if (!this.activeLevel.isExam) return;
+    const report = simulateCircuit(this.wires, this.getSimOptions());
+    const evalRes = this.activeLevel.evaluate(report, this.telemetry);
+    const passThreshold = this.activeLevel.examPassScore ?? 80;
+
+    if (!evalRes.completed) {
+      this.examMistakes++;
+      this.updateExamHudStrip();
+      benchAudio.playContinuityShortBeep();
+      androidBridge.hapticFault();
+      const pending = evalRes.objectives.filter((o) => !o.done).length;
+      this.showToast(`Exam NOT ready: ${pending} checklist item(s) still incomplete (-10% penalty).`);
+      return;
+    }
+
+    this.stopExamTimer();
+    const finalScore = this.computeLiveExamScore();
+    const passed = finalScore >= passThreshold;
+    const coins = passed ? Math.round((this.activeLevel.coinReward * finalScore) / 100) : 0;
+    const rec = recordExamResult(
+      this.progress,
+      this.activeLevel.id,
+      finalScore,
+      this.examElapsedSec,
+      passed,
+      coins,
+    );
+    this.progress = rec.next;
+    saveProgress(this.progress);
+    this.elCoins.textContent = String(this.progress.coins);
+    this.elRank.textContent = getTechnicianRank(this.progress.xp).title;
+
+    if (passed) {
+      benchAudio.playLevelComplete();
+      androidBridge.hapticSuccess();
+    } else {
+      benchAudio.playDshotWarningBeeps();
+      androidBridge.hapticFault();
+    }
+
+    const stars: 1 | 2 | 3 = finalScore >= 95 ? 3 : finalScore >= 85 ? 2 : 1;
+    this.openCompleteModal(
+      stars,
+      rec.coinsDelta,
+      rec.xpDelta,
+      passed
+        ? `CERTIFIED! Score: ${finalScore}% in ${this.formatExamTime(this.examElapsedSec)} (Pass ≥ ${passThreshold}%).`
+        : `Score ${finalScore}% — below ${passThreshold}% pass mark due to mistakes/magic smoke. Reset & retry cleanly!`,
+      passed ? 'EXAM CERTIFIED' : 'EXAM RETRY',
+      passed ? `Exam Passed (${finalScore}%)` : `Exam Failed (${finalScore}%)`,
+    );
+  }
+
   private triggerGuideHint(): void {
+    if (this.activeLevel.blindExam) {
+      this.showToast('Guide hints are disabled during Blind Certification Exams!');
+      return;
+    }
     const hw = this.getHardwareSelection();
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: hw,
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
     const hint = getNextWireHint(
       this.activeLevel.id,
       this.wires,
@@ -1129,12 +1351,7 @@ class DronePlayApp {
   }
 
   private recomputeAndRender(): void {
-    const report = simulateCircuit(this.wires, {
-      powered: this.powered,
-      smokeStopperEnabled: this.smokeStopperEnabled,
-      hardware: this.getHardwareSelection(),
-      txState: this.txState,
-    });
+    const report = simulateCircuit(this.wires, this.getSimOptions());
 
     this.workbench.syncCircuitState(this.wires, report);
     this.renderHud(report);
@@ -1152,7 +1369,9 @@ class DronePlayApp {
       ? 'Sandbox'
       : this.activeLevel.isReference
         ? 'Master Reference'
-        : `Lvl ${this.activeLevel.number} · ${this.activeLevel.title}`;
+        : this.activeLevel.isExam
+          ? `Exam ${this.activeLevel.number - 100} · ${this.activeLevel.title.replace(/^Blind (Master )?Exam [IVX]+:\s*/, '')}`
+          : `Lvl ${this.activeLevel.number} · ${this.activeLevel.title}`;
     this.elProgressChip.textContent = `${doneCount}/${evalRes.objectives.length}`;
     this.elCoins.textContent = String(this.progress.coins);
     this.elRank.textContent = rank.title;
@@ -1161,13 +1380,47 @@ class DronePlayApp {
     this.elMissionSubtitle.textContent = this.activeLevel.subtitle;
     this.elRealWorldTip.textContent = `Bench Skill: ${this.activeLevel.realWorldTip}`;
 
+    this.updateExamHudStrip();
+
+    // 4S / 6S LiPo Pack indicator
+    this.elTelePackLabel.textContent = `${this.packCells}S PACK ⇄`;
+    this.btnPackToggle.classList.toggle('pack-6s', this.packCells === 6);
+    this.elPowerKicker.textContent = `XT60 ${this.packCells}S LIPO`;
+
     this.elTeleVolts.textContent = `${report.batteryVoltage.toFixed(1)}V`;
     this.elTeleAmps.textContent = `${report.estimatedCurrentAmps.toFixed(2)}A`;
 
-    // Motor Rotation Direction HUD Strip (CW / CCW + live REV indicator when 2 phases swapped)
+    // Betaflight Quick Status Bar & Top Button Highlight
+    const showBfBar =
+      Boolean(this.activeLevel.initialBetaflightUnconfigured) ||
+      this.activeLevel.isSandbox ||
+      this.activeLevel.isReference ||
+      this.activeLevel.isExam;
+    this.elBfQuickBar.classList.toggle('hidden', !showBfBar);
+    this.btnBetaflight.classList.toggle('bf-warn', !report.subsystems.bfConfigComplete);
+    if (showBfBar) {
+      const setChip = (id: string, ok: boolean) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('ok', ok);
+        el.classList.toggle('warn', !ok);
+      };
+      setChip('bf-chip-ports', report.subsystems.bfPortsReady);
+      setChip('bf-chip-rx', report.subsystems.bfReceiverReady);
+      setChip('bf-chip-motors', report.subsystems.bfMotorsAligned);
+      setChip('bf-chip-modes', report.subsystems.bfModesReady);
+    }
+
+    // Motor Rotation Direction HUD Strip (CW / CCW + Props-In / Props-Out + BF Software Reverse)
     const hasMotors = this.activeLevel.visibleComponents.includes('motor1');
     this.elMotorDirBar.classList.toggle('hidden', !hasMotors);
     if (hasMotors) {
+      const dirTitle = document.getElementById('motor-dir-title');
+      if (dirTitle) {
+        dirTitle.textContent = this.betaflightConfig.propsOut
+          ? 'MOTOR ROTATION (PROPS-OUT)'
+          : 'MOTOR ROTATION (PROPS-IN)';
+      }
       const motorPosShort: Record<number, string> = {
         1: 'M1 RR',
         2: 'M2 FR',
@@ -1183,7 +1436,9 @@ class DronePlayApp {
         if (ms.directionReversed) anyReversed = true;
         cell.textContent = ms.directionReversed
           ? `${motorPosShort[ms.motorIndex]} · ${activeDir} ${arrow} REV`
-          : `${motorPosShort[ms.motorIndex]} · ${activeDir} ${arrow}`;
+          : ms.softwareReversed
+            ? `${motorPosShort[ms.motorIndex]} · ${activeDir} ${arrow} BF`
+            : `${motorPosShort[ms.motorIndex]} · ${activeDir} ${arrow}`;
         const baseDirClass = activeDir === 'CW' ? 'dir-cw' : 'dir-ccw';
         const statusClass = ms.faulted
           ? ' faulted'
@@ -1196,7 +1451,7 @@ class DronePlayApp {
       }
       const noteEl = document.getElementById('motor-dir-note');
       if (noteEl) {
-        noteEl.textContent = anyReversed ? 'REVERSED PHASE!' : 'Swap 2 wires to flip';
+        noteEl.textContent = anyReversed ? 'REVERSED! Fix in BF or swap' : 'Swap 2 wires or BF REV';
         noteEl.classList.toggle('is-rev', anyReversed);
       }
     }
@@ -1224,13 +1479,13 @@ class DronePlayApp {
 
     // Master Reference Pinout Sheet Shortcut
     this.elRefSheetBar.classList.toggle('hidden', !this.activeLevel.isReference);
-
     this.elServoBar.classList.toggle('hidden', !hasServo);
+    this.btnHint.classList.toggle('hidden', Boolean(this.activeLevel.blindExam));
 
     let stateText = 'SAFE OFF';
     let stateClass = 'state-off';
     if (!report.powered) {
-      stateText = 'SAFE OFF';
+      stateText = this.activeLevel.blindExam ? 'BLIND OFF' : 'SAFE OFF';
       stateClass = 'state-off';
     } else if (report.smokeStopperTripped) {
       stateText = 'TRIPPED';
@@ -1239,7 +1494,9 @@ class DronePlayApp {
       stateText = 'SMOKE!';
       stateClass = 'state-danger';
     } else if (report.faults.length > 0) {
-      stateText = `${report.faults.length} FAULT${report.faults.length > 1 ? 'S' : ''}`;
+      stateText = this.activeLevel.blindExam
+        ? 'FAULT!'
+        : `${report.faults.length} FAULT${report.faults.length > 1 ? 'S' : ''}`;
       stateClass = 'state-warn';
     } else if (report.subsystems.escPowered) {
       stateText = 'LIVE OK';
@@ -1262,7 +1519,8 @@ class DronePlayApp {
     this.btnPower.setAttribute('aria-pressed', String(report.powered));
     this.elPowerLabel.textContent = report.powered ? 'CUT POWER' : 'POWER ON';
 
-    if (report.faults.length > 0) {
+    // In Blind Exam Mode, hide the spoiler fault cards so students must diagnose with UT136B+ & Beeps!
+    if (report.faults.length > 0 && !this.activeLevel.blindExam) {
       this.elFaultSection.classList.remove('hidden');
       this.elFaultList.innerHTML = report.faults
         .map(
@@ -1296,6 +1554,7 @@ class DronePlayApp {
       evalRes.completed &&
       !this.activeLevel.isSandbox &&
       !this.activeLevel.isReference &&
+      !this.activeLevel.isExam &&
       !this.levelCompletedShown &&
       evalRes.stars > 0
     ) {
@@ -1338,10 +1597,51 @@ class DronePlayApp {
 
   private openBoardsModal(): void {
     this.closeModals();
+    const packList = document.getElementById('pack-cell-list')!;
     const fcList = document.getElementById('fc-board-list')!;
     const gpsList = document.getElementById('gps-module-list')!;
+    packList.innerHTML = '';
     fcList.innerHTML = '';
     gpsList.innerHTML = '';
+
+    const packChoices: Array<{ cells: PackCells; title: string; sub: string; meta: string }> = [
+      {
+        cells: 4,
+        title: '4S LiPo 1500mAh (16.8V Full)',
+        sub: 'Classic 4S freestyle & trainer pack — forgiving voltage headroom on 35V ESC MOSFETs.',
+        meta: '4× 4.2V cells · Nominal 14.8V · Full 16.80V',
+      },
+      {
+        cells: 6,
+        title: '6S LiPo 1300mAh (25.2V Full)',
+        sub: 'High-efficiency modern 5" pro pack — requires Low-ESR 1000µF 35V capacitor on ESC!',
+        meta: '6× 4.2V cells · Nominal 22.2V · Full 25.20V · Cap mandatory',
+      },
+    ];
+
+    for (const p of packChoices) {
+      const selected = this.packCells === p.cells;
+      const row = document.createElement('div');
+      row.className = `board-row${selected ? ' current' : ''}`;
+      row.innerHTML = `
+        <div>
+          <div class="row-title">${p.title}</div>
+          <div class="row-sub">${p.sub}</div>
+          <div class="row-meta">${p.meta}</div>
+        </div>
+      `;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = selected ? 'util-btn' : 'pill-btn pill-primary';
+      btn.disabled = selected;
+      btn.textContent = selected ? 'Active' : 'Select';
+      btn.addEventListener('click', () => {
+        this.setPackCells(p.cells, true);
+        this.openBoardsModal();
+      });
+      row.appendChild(btn);
+      packList.appendChild(row);
+    }
 
     for (const fc of FC_BOARD_LIST) {
       const selected = this.progress.selectedFcBoardId === fc.id;
@@ -1396,9 +1696,261 @@ class DronePlayApp {
     this.modalBoards.classList.remove('hidden');
   }
 
+  private openBetaflightModal(): void {
+    this.closeModals();
+    this.renderBetaflightModalBody();
+    this.modalBackdrop.classList.remove('hidden');
+    this.modalBetaflight.classList.remove('hidden');
+    benchAudio.playPadSelect();
+  }
+
+  private renderBetaflightModalBody(): void {
+    const hw = this.getHardwareSelection();
+    const fc = FC_BOARD_PROFILES[hw.fcBoardId];
+    const report = simulateCircuit(this.wires, this.getSimOptions());
+
+    document.getElementById('bf-board-sub')!.textContent =
+      `${fc.name} · ELRS: ${fc.elrsUartLabel} · GPS: ${fc.gpsUartLabel} · VTX SA: UART${fc.vtxUartNum}`;
+
+    document.querySelectorAll<HTMLButtonElement>('#bf-tabs .filter-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.bfTab === this.activeBfTab);
+    });
+
+    const body = document.getElementById('bf-tab-body')!;
+    body.innerHTML = '';
+
+    const uartOptions = (current: number | null) => {
+      const opts = [
+        { val: '', label: 'OFF (Disabled)' },
+        { val: '1', label: 'UART1' },
+        { val: '2', label: 'UART2' },
+        { val: '3', label: 'UART3' },
+        { val: '6', label: 'UART6' },
+      ];
+      return opts
+        .map(
+          (o) =>
+            `<option value="${o.val}" ${String(current ?? '') === o.val ? 'selected' : ''}>${o.label}</option>`,
+        )
+        .join('');
+    };
+
+    if (this.activeBfTab === 'ports') {
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      card.innerHTML = `
+        <div class="bf-note">Match each software UART port to the physical TX/RX pads soldered on your <strong>${fc.shortName}</strong> board!</div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Serial RX (ELRS 2.4GHz)</span>
+            <span class="bf-port-sub">Physical pads: ${this.padLabel('fc:tx1')} / ${this.padLabel('fc:rx1')}</span>
+          </div>
+          <select id="bf-sel-rx" class="bf-select">${uartOptions(this.betaflightConfig.serialRxUart)}</select>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Sensor Input · GPS (UBLOX)</span>
+            <span class="bf-port-sub">Physical pads: ${this.padLabel('fc:tx2')} / ${this.padLabel('fc:rx2')}</span>
+          </div>
+          <select id="bf-sel-gps" class="bf-select">${uartOptions(this.betaflightConfig.gpsUart)}</select>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Peripherals · VTX (IRC Tramp / SmartAudio)</span>
+            <span class="bf-port-sub">Physical TX pad: ${this.padLabel('fc:tx_vtx')}</span>
+          </div>
+          <select id="bf-sel-vtx" class="bf-select">${uartOptions(this.betaflightConfig.vtxSaUart)}</select>
+        </div>
+      `;
+      body.appendChild(card);
+
+      const parseUart = (v: string) => (v === '' ? null : Number(v));
+      document.getElementById('bf-sel-rx')!.addEventListener('change', (e) => {
+        this.betaflightConfig.serialRxUart = parseUart((e.target as HTMLSelectElement).value);
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('bf-sel-gps')!.addEventListener('change', (e) => {
+        this.betaflightConfig.gpsUart = parseUart((e.target as HTMLSelectElement).value);
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('bf-sel-vtx')!.addEventListener('change', (e) => {
+        this.betaflightConfig.vtxSaUart = parseUart((e.target as HTMLSelectElement).value);
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+    } else if (this.activeBfTab === 'receiver') {
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      const thrPct = this.txState.armed ? this.txState.throttlePct : 0;
+      const aux1Pct = this.txState.armed ? 100 : 10;
+      const aux2Pct = Math.round(((this.servoAngleDeg + 60) / 120) * 100);
+      card.innerHTML = `
+        <div class="bf-note">ExpressLRS 2.4GHz receivers communicate using full-duplex <strong>CRSF</strong> serial protocol (never SBUS or IBUS).</div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Serial Receiver Provider</span>
+            <span class="bf-port-sub">Select CRSF for ExpressLRS 2.4GHz</span>
+          </div>
+          <select id="bf-sel-proto" class="bf-select">
+            <option value="CRSF" ${this.betaflightConfig.rxProtocol === 'CRSF' ? 'selected' : ''}>CRSF (ELRS)</option>
+            <option value="SBUS" ${this.betaflightConfig.rxProtocol === 'SBUS' ? 'selected' : ''}>SBUS (FrSky)</option>
+            <option value="IBUS" ${this.betaflightConfig.rxProtocol === 'IBUS' ? 'selected' : ''}>IBUS (FlySky)</option>
+          </select>
+        </div>
+        <div class="bf-rx-bars">
+          <div class="bf-rx-bar-row"><span>THROTTLE</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${thrPct}%"></div></div><span>${1000 + thrPct * 10}</span></div>
+          <div class="bf-rx-bar-row"><span>AUX1 ARM</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${aux1Pct}%"></div></div><span>${this.txState.armed ? '2000' : '1000'}</span></div>
+          <div class="bf-rx-bar-row"><span>AUX2 PAN</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${aux2Pct}%"></div></div><span>${1000 + aux2Pct * 10}</span></div>
+        </div>
+      `;
+      body.appendChild(card);
+
+      document.getElementById('bf-sel-proto')!.addEventListener('change', (e) => {
+        this.betaflightConfig.rxProtocol = (e.target as HTMLSelectElement).value as 'CRSF' | 'SBUS' | 'IBUS';
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+    } else if (this.activeBfTab === 'motors') {
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      card.innerHTML = `
+        <div class="bf-note">Verify physical motor spin (Props OFF!). Toggle <strong>Reverse</strong> in firmware to fix a backwards motor without desoldering 3-phase wires!</div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Motor Direction Layout</span>
+            <span class="bf-port-sub">${this.betaflightConfig.propsOut ? 'Props-Out (M1 CCW, M2 CW, M3 CW, M4 CCW)' : 'Props-In Standard (M1 CW, M2 CCW, M3 CCW, M4 CW)'}</span>
+          </div>
+          <button id="btn-bf-props-dir" class="bf-toggle-btn${this.betaflightConfig.propsOut ? ' on' : ''}" type="button">
+            ${this.betaflightConfig.propsOut ? 'Props-Out' : 'Props-In'}
+          </button>
+        </div>
+        <div id="bf-motor-grid" class="bf-motor-grid"></div>
+      `;
+      body.appendChild(card);
+
+      document.getElementById('btn-bf-props-dir')!.addEventListener('click', () => {
+        this.betaflightConfig.propsOut = !this.betaflightConfig.propsOut;
+        benchAudio.playPadSelect();
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+
+      const grid = document.getElementById('bf-motor-grid')!;
+      const posNames: Record<number, string> = {
+        1: 'M1 Rear-Right',
+        2: 'M2 Front-Right',
+        3: 'M3 Rear-Left',
+        4: 'M4 Front-Left',
+      };
+      for (const ms of report.subsystems.motors) {
+        const mCard = document.createElement('div');
+        mCard.className = `bf-motor-card${ms.directionReversed ? ' mismatch' : ''}`;
+        const actualStr = ms.actualDirection
+          ? `${ms.actualDirection} ${ms.actualDirection === 'CW' ? '↻' : '↺'}`
+          : 'UNWIRED';
+        const statusLabel = ms.directionReversed
+          ? `REVERSED! Need ${ms.expectedDirection}`
+          : ms.phasesConnected === 3
+            ? `OK (${ms.expectedDirection})`
+            : `${ms.phasesConnected}/3 phases`;
+        mCard.innerHTML = `
+          <div class="bf-motor-top">
+            <span>${posNames[ms.motorIndex]}</span>
+            <span>${actualStr}</span>
+          </div>
+          <div class="bf-port-sub">${statusLabel}</div>
+        `;
+        const revBtn = document.createElement('button');
+        revBtn.type = 'button';
+        revBtn.className = `bf-toggle-btn${ms.softwareReversed ? ' on' : ''}`;
+        revBtn.textContent = ms.softwareReversed ? 'FW Direction: REVERSED' : 'FW Direction: NORMAL';
+        revBtn.addEventListener('click', () => {
+          this.betaflightConfig.motorReversed[ms.motorIndex] =
+            !this.betaflightConfig.motorReversed[ms.motorIndex];
+          benchAudio.playPadSelect();
+          this.recomputeAndRender();
+          this.renderBetaflightModalBody();
+        });
+        mCard.appendChild(revBtn);
+        grid.appendChild(mCard);
+      }
+    } else {
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      card.innerHTML = `
+        <div class="bf-note">Assign radio AUX switches so Betaflight allows safe bench ARMing, DShot Beeper, and GPS Rescue failsafe.</div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">ARM (AUX1 · 1800–2100)</span>
+            <span class="bf-port-sub">Required before Radio Transmitter can arm motors</span>
+          </div>
+          <button id="btn-bf-arm" class="bf-toggle-btn${this.betaflightConfig.armAuxEnabled ? ' on' : ''}" type="button">
+            ${this.betaflightConfig.armAuxEnabled ? 'ENABLED' : 'DISABLED'}
+          </button>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">BEEPER (AUX3 · DShot Beacon)</span>
+            <span class="bf-port-sub">Chirp brushless motors to locate downed quad</span>
+          </div>
+          <button id="btn-bf-beeper" class="bf-toggle-btn${this.betaflightConfig.beeperAuxEnabled ? ' on' : ''}" type="button">
+            ${this.betaflightConfig.beeperAuxEnabled ? 'ENABLED' : 'DISABLED'}
+          </button>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">GPS RESCUE (AUX4 · Return-To-Home)</span>
+            <span class="bf-port-sub">Requires M10 GPS UART + Compass lock</span>
+          </div>
+          <button id="btn-bf-rescue" class="bf-toggle-btn${this.betaflightConfig.gpsRescueEnabled ? ' on' : ''}" type="button">
+            ${this.betaflightConfig.gpsRescueEnabled ? 'ENABLED' : 'DISABLED'}
+          </button>
+        </div>
+      `;
+      body.appendChild(card);
+
+      document.getElementById('btn-bf-arm')!.addEventListener('click', () => {
+        this.betaflightConfig.armAuxEnabled = !this.betaflightConfig.armAuxEnabled;
+        benchAudio.playPadSelect();
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('btn-bf-beeper')!.addEventListener('click', () => {
+        this.betaflightConfig.beeperAuxEnabled = !this.betaflightConfig.beeperAuxEnabled;
+        benchAudio.playPadSelect();
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('btn-bf-rescue')!.addEventListener('click', () => {
+        this.betaflightConfig.gpsRescueEnabled = !this.betaflightConfig.gpsRescueEnabled;
+        benchAudio.playPadSelect();
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+    }
+
+    const statusEl = document.getElementById('bf-footer-status')!;
+    const sub = report.subsystems;
+    statusEl.textContent = sub.bfConfigComplete
+      ? '✓ Ports · CRSF · Motors · ARM Ready'
+      : `Pending: ${[
+          !sub.bfPortsReady ? 'Ports' : '',
+          !sub.bfReceiverReady ? 'CRSF' : '',
+          !sub.bfMotorsAligned ? 'Motors' : '',
+          !sub.bfModesReady ? 'ARM' : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}`;
+  }
+
   private selectFcBoard(fcBoardId: FcBoardId): void {
     this.progress = { ...this.progress, selectedFcBoardId: fcBoardId };
     saveProgress(this.progress);
+    if (!this.activeLevel.initialBetaflightUnconfigured) {
+      this.betaflightConfig = createDefaultBetaflightConfig(fcBoardId, true);
+    }
     this.applyHardwareSelection();
     benchAudio.playSolderSnap();
     androidBridge.hapticTick();
@@ -1422,7 +1974,7 @@ class DronePlayApp {
     const fc = FC_BOARD_PROFILES[hw.fcBoardId];
     const gps = GPS_MODULE_PROFILES[hw.gpsModuleId];
     document.getElementById('ref-board-sub')!.textContent =
-      `Active Hardware: ${fc.name} + ${gps.name} (switch boards anytime to update pad labels).`;
+      `Active Hardware: ${fc.name} + ${gps.name} (${this.packCells}S ${getPackFullVoltage(this.packCells).toFixed(1)}V).`;
 
     const tbody = document.getElementById('ref-pinout-tbody')!;
     tbody.innerHTML = FULL_BUILD_PINOUT_ROWS.map((r) => {
@@ -1451,8 +2003,8 @@ class DronePlayApp {
     if (subEl) {
       subEl.textContent =
         completed >= total
-          ? `All ${total}/${total} exercises mastered — Full Connection Reference Sample UNLOCKED!`
-          : `Progress: ${completed}/${total} exercises cleared. Complete all ${total} to unlock the Full Connection Reference Sample!`;
+          ? `All ${total}/${total} exercises mastered — Full Connection Reference UNLOCKED! Try Blind Exam Mode!`
+          : `Progress: ${completed}/${total} exercises cleared + 3 Blind Certification Exams ready!`;
     }
 
     const tabsEl = document.getElementById('levels-filter-tabs')!;
@@ -1464,6 +2016,7 @@ class DronePlayApp {
       { key: 'intermediate', label: 'Intermediate' },
       { key: 'advanced', label: 'Advanced' },
       { key: 'expert', label: 'Expert' },
+      { key: 'exam', label: 'Exam' },
       { key: 'reference', label: 'Reference' },
       { key: 'sandbox', label: 'Sandbox' },
     ];
@@ -1499,22 +2052,35 @@ class DronePlayApp {
 
       const unlocked = isLevelUnlocked(this.progress, lvl.id);
       const record = this.progress.completedLevels[lvl.id];
+      const examRec = this.progress.examResults[lvl.id];
       const starsStr = record ? '★'.repeat(record.stars) + '☆'.repeat(3 - record.stars) : '☆☆☆';
       const tierInfo = DIFFICULTY_META[lvl.difficulty];
 
       const metaText = lvl.isSandbox
-        ? 'All 12 Parts · Unlimited Wiring'
+        ? 'All 13 Parts · 4S/6S · Betaflight · UT136B+'
         : lvl.isReference
           ? unlocked
-            ? 'UNLOCKED · Pre-Wired 12-Part 3D Blueprint + Pinout Chart'
+            ? 'UNLOCKED · Pre-Wired 13-Part 3D Blueprint + Pinout Chart'
             : `Complete all ${total} exercises to unlock (${completed}/${total} done)`
-          : `${starsStr} · Reward: +${lvl.coinReward} coins · ${lvl.skillFocus}`;
+          : lvl.isExam
+            ? examRec?.passed
+              ? `CERTIFIED (${examRec.score}% · ${this.formatExamTime(examRec.timeSec)}) · +${lvl.coinReward} coins`
+              : `BLIND MODE · Pass ≥ ${lvl.examPassScore ?? 80}% · Reward: +${lvl.coinReward} coins`
+            : `${starsStr} · Reward: +${lvl.coinReward} coins · ${lvl.skillFocus}`;
+
+      const numPrefix = lvl.isSandbox
+        ? 'Sandbox'
+        : lvl.isReference
+          ? 'Master Sample'
+          : lvl.isExam
+            ? `Exam ${lvl.number - 100}`
+            : `Lvl ${lvl.number}`;
 
       const row = document.createElement('div');
       row.className = `level-row${lvl.id === this.activeLevel.id ? ' current' : ''}${unlocked ? '' : ' locked'}`;
       row.innerHTML = `
         <div>
-          <div class="row-title"><span class="tier-badge ${tierInfo.badgeClass}">${tierInfo.label}</span>${lvl.isSandbox ? 'Sandbox' : lvl.isReference ? 'Master Sample' : `Lvl ${lvl.number}`} · ${lvl.title}</div>
+          <div class="row-title"><span class="tier-badge ${tierInfo.badgeClass}">${tierInfo.label}</span>${numPrefix} · ${lvl.title}</div>
           <div class="row-sub">${lvl.subtitle}</div>
           <div class="row-meta">${metaText}</div>
         </div>
@@ -1529,7 +2095,9 @@ class DronePlayApp {
           ? 'Active'
           : lvl.isReference
             ? 'Open'
-            : 'Start'
+            : lvl.isExam
+              ? 'Take Exam'
+              : 'Start'
         : 'Locked';
       btn.addEventListener('click', () => {
         this.loadLevel(lvl.id);
@@ -1637,9 +2205,13 @@ class DronePlayApp {
     coinsDelta: number,
     xpDelta: number,
     summary: string,
+    customBadge?: string,
+    customHeading?: string,
   ): void {
     this.closeModals();
-    document.getElementById('complete-heading')!.textContent = `Level ${this.activeLevel.number} Passed!`;
+    document.getElementById('complete-badge')!.textContent = customBadge ?? 'BENCH VERIFIED';
+    document.getElementById('complete-heading')!.textContent =
+      customHeading ?? `Level ${this.activeLevel.number} Passed!`;
     document.getElementById('complete-stars')!.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
     document.getElementById('complete-summary')!.textContent = summary;
     document.getElementById('complete-rewards')!.textContent =
@@ -1648,10 +2220,16 @@ class DronePlayApp {
         : 'Mastered! Replay anytime or advance to the next build.';
     document.getElementById('complete-tip')!.textContent = `Real-World Transfer: ${this.activeLevel.realWorldTip}`;
 
-    const hasNext = LEVELS.some((l) => l.number === this.activeLevel.number + 1);
-    const unlockedMasterRef = !hasNext && areAllExercisesCompleted(this.progress);
+    const nextLevel = LEVELS.find((l) => l.number === this.activeLevel.number + 1);
+    const hasNext = Boolean(nextLevel && isLevelUnlocked(this.progress, nextLevel.id));
+    const unlockedMasterRef =
+      !this.activeLevel.isExam && !hasNext && areAllExercisesCompleted(this.progress);
     const nextBtn = document.getElementById('btn-complete-next')!;
-    nextBtn.textContent = unlockedMasterRef ? 'Open Master Reference →' : 'Next Exercise →';
+    nextBtn.textContent = unlockedMasterRef
+      ? 'Open Master Reference →'
+      : this.activeLevel.isExam
+        ? 'Next Exam →'
+        : 'Next Exercise →';
     nextBtn.classList.toggle('hidden', !hasNext && !unlockedMasterRef);
 
     this.modalBackdrop.classList.remove('hidden');
@@ -1661,6 +2239,7 @@ class DronePlayApp {
   private closeModals(): void {
     this.modalBackdrop.classList.add('hidden');
     this.modalBoards.classList.add('hidden');
+    this.modalBetaflight.classList.add('hidden');
     this.modalLevels.classList.add('hidden');
     this.modalReference.classList.add('hidden');
     this.modalShop.classList.add('hidden');

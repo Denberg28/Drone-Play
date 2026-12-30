@@ -13,8 +13,8 @@ android {
         applicationId = "com.denberg28.droneplay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.7.0-mvp"
+        versionCode = 10
+        versionName = "0.8.0-mvp"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

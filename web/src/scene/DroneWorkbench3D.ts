@@ -6,17 +6,20 @@ import {
   FC_BOARD_PROFILES,
   getEffectivePadLabel,
   getEffectivePadLocalPos,
+  getPackFullVoltage,
   GPS_MODULE_PROFILES,
   HARDWARE_CATALOG,
   isPadPresentOnActiveBoard,
   PAD_BY_ID,
   STACK_HOLE_OFFSET,
   WIRE_COLOR_HEX,
+  WIRE_GAUGE_META,
 } from '../sim/hardwareCatalog';
 import type {
   ComponentDef,
   ComponentId,
   HardwareSelection,
+  PackCells,
   PadDef,
   SimulationReport,
   Vec3,
@@ -28,9 +31,9 @@ import type {
    Supports:
    - Vertical Spine Spread layout & aligned 30.5×30.5mm M3 Stacked 5-inch Quadcopter View
    - Dynamic real-world FC/GPS profiles with 100% interactive solder pads (zero dead pads)
-   - Analog FPV Camera + 5.8GHz VTX + animated 9g PWM Micro Servo
+   - Analog FPV Camera + 5.8GHz VTX + animated 9g PWM Micro Servo + Low-ESR 1000µF 35V Capacitor
    - Crisp 3D CW/CCW motor rotation indicator rings + throttle-responsive rotor spin
-   - Tap-to-Route multi-waypoint 3D silicone wires (CatmullRomCurve3). */
+   - Tap-to-Route multi-waypoint 3D silicone wires (CatmullRomCurve3) with realistic AWG thickness. */
 
 export type ViewLayout = 'spread' | 'stack';
 export type BenchToolMode = 'wire' | 'cut' | 'probe';
@@ -80,12 +83,15 @@ export class DroneWorkbench3D {
 
   private layout: ViewLayout = 'spread';
   private hardware: HardwareSelection = { ...DEFAULT_HARDWARE_SELECTION };
+  private packCells: PackCells = 4;
+  private blindExamMode = false;
   private paused = false;
   private rafId: number | null = null;
   private clock = new THREE.Clock();
 
   private matMesh!: THREE.Mesh;
   private frameGroup!: THREE.Group;
+  private batteryBadgeMesh: THREE.Mesh | null = null;
   private componentGroups = new Map<ComponentId, THREE.Group>();
   private componentBodyGroups = new Map<ComponentId, THREE.Group>();
   private componentTargets = new Map<ComponentId, THREE.Vector3>();
@@ -557,9 +563,62 @@ export class DroneWorkbench3D {
       group.add(xt60);
 
       // Raised slightly + polygonOffset to eliminate mobile GPU depth-buffer z-fighting
-      const badge = this.createBoardSilkscreen('4S LiPo 16.8V · XT60', '#fef3c7', '#1e242d', 2.7, 0.56);
+      const packText = `${this.packCells}S LiPo ${getPackFullVoltage(this.packCells).toFixed(1)}V · XT60`;
+      const badge = this.createBoardSilkscreen(packText, '#fef3c7', '#1e242d', 2.7, 0.56);
       badge.position.set(0, comp.size.y / 2 + 0.045, 0.15);
+      this.batteryBadgeMesh = badge;
       group.add(badge);
+      return;
+    }
+
+    if (comp.id === 'cap') {
+      // Panasonic FM/FR style Low-ESR 1000µF 35V radial electrolytic capacitor (horizontal along X)
+      const cylMat = new THREE.MeshStandardMaterial({
+        color: '#111827',
+        roughness: 0.28,
+        metalness: 0.45,
+      });
+      const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.05, 22), cylMat);
+      canister.rotation.z = Math.PI / 2;
+      canister.position.set(0.18, 0.02, 0);
+      canister.castShadow = true;
+      canister.receiveShadow = true;
+      group.add(canister);
+
+      // Scored brushed-aluminum pressure vent cap on the +X end
+      const ventCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.04, 22),
+        new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.25, metalness: 0.85 }),
+      );
+      ventCap.rotation.z = Math.PI / 2;
+      ventCap.position.set(0.71, 0.02, 0);
+      group.add(ventCap);
+
+      // Polarity negative white/silver stripe along the -Z side (aligns with CAP- at z = -0.18)
+      const negStripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.96, 0.16, 0.12),
+        new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 }),
+      );
+      negStripe.position.set(0.18, 0.22, -0.26);
+      group.add(negStripe);
+
+      // Two tinned radial leads exiting -X end to CAP- (-0.78, -0.18) and CAP+ (-0.78, +0.18)
+      const leadMat = new THREE.MeshStandardMaterial({
+        color: '#e2e8f0',
+        roughness: 0.2,
+        metalness: 0.9,
+      });
+      for (const lz of [-0.18, 0.18]) {
+        const lead = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.46, 10), leadMat);
+        lead.rotation.z = Math.PI / 2;
+        lead.position.set(-0.56, 0.08, lz);
+        group.add(lead);
+      }
+
+      // Crisp top label silkscreen
+      const capText = this.createBoardSilkscreen('1000µF 35V −', '#fef08a', '#111827', 0.92, 0.28);
+      capText.position.set(0.18, 0.385, 0.02);
+      group.add(capText);
       return;
     }
 
@@ -1343,8 +1402,9 @@ export class DroneWorkbench3D {
   }
 
   private getPadSilkscreenColor(pad: PadDef): string {
-    // Motor lead tags sit over the light drafting sheet; PCB pads sit over matte-black solder mask
+    // Motor and capacitor lead tags sit over the light drafting sheet; PCB pads sit over matte-black solder mask
     if (pad.componentId.startsWith('motor')) return '#1f2937';
+    if (pad.componentId === 'cap') return pad.role === 'CAP_POS' ? '#b91c1c' : '#1f2937';
     if (pad.role === 'BAT_POS' || pad.role === 'VBAT_IN' || pad.role === 'VBAT_OUT') return '#fca5a5';
     if (pad.role === 'PWR_9V_OUT' || pad.role === 'PWR_9V_IN') return '#fdba74';
     if (pad.role === 'PWR_5V_OUT' || pad.role === 'PWR_5V_IN') return '#fde047';
@@ -1360,6 +1420,9 @@ export class DroneWorkbench3D {
   private getPadSilkscreenOffset(pad: PadDef, localPos: Vec3): Vec3 {
     if (pad.componentId === 'battery') {
       return { x: 0, y: 0.012, z: 0.32 };
+    }
+    if (pad.componentId === 'cap') {
+      return { x: 0, y: 0.012, z: localPos.z < 0 ? -0.26 : 0.26 };
     }
     if (pad.componentId.startsWith('motor')) {
       const sign = localPos.x >= 0 ? -1 : 1;
@@ -1420,11 +1483,11 @@ export class DroneWorkbench3D {
 
     const metalMat = new THREE.MeshStandardMaterial({
       color:
-        pad.role === 'BAT_POS' || pad.role === 'VBAT_IN' || pad.role === 'VBAT_OUT'
+        pad.role === 'BAT_POS' || pad.role === 'CAP_POS' || pad.role === 'VBAT_IN' || pad.role === 'VBAT_OUT'
           ? '#f59e0b'
           : pad.role === 'PWR_9V_OUT' || pad.role === 'PWR_9V_IN'
             ? '#fb923c'
-            : pad.role === 'GND' || pad.role === 'BAT_NEG'
+            : pad.role === 'GND' || pad.role === 'BAT_NEG' || pad.role === 'CAP_NEG'
               ? '#cbd5e1'
               : '#eab308',
       roughness: 0.24,
@@ -1660,6 +1723,38 @@ export class DroneWorkbench3D {
     this.refreshWireAppearance();
   }
 
+  setPackCells(cells: PackCells): void {
+    if (this.packCells === cells) return;
+    this.packCells = cells;
+    if (this.batteryBadgeMesh) {
+      const mat = this.batteryBadgeMesh.material as THREE.MeshBasicMaterial;
+      if (mat.map) mat.map.dispose();
+      const packText = `${cells}S LiPo ${getPackFullVoltage(cells).toFixed(1)}V · XT60`;
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 104;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = cells === 6 ? '#1e1b4b' : '#1e242d';
+      ctx.fillRect(0, 0, 512, 104);
+      ctx.fillStyle = cells === 6 ? '#fde047' : '#fef3c7';
+      ctx.font = 'bold 40px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(packText, 256, 54, 476);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      mat.map = tex;
+      mat.needsUpdate = true;
+    }
+  }
+
+  setBlindExamMode(blind: boolean): void {
+    if (this.blindExamMode === blind) return;
+    this.blindExamMode = blind;
+    this.refreshWireAppearance();
+    this.refreshPadHighlights();
+  }
+
   setHintPads(padIds: string[]): void {
     this.highlightedPadIds = new Set(padIds);
     this.refreshPadHighlights();
@@ -1752,9 +1847,24 @@ export class DroneWorkbench3D {
       const isHeavyPower =
         fromPad.role === 'BAT_POS' ||
         fromPad.role === 'BAT_NEG' ||
+        fromPad.role === 'CAP_POS' ||
+        fromPad.role === 'CAP_NEG' ||
         toPad.role === 'BAT_POS' ||
-        toPad.role === 'BAT_NEG';
-      const radius = isHeavyPower ? 0.085 : 0.055;
+        toPad.role === 'BAT_NEG' ||
+        toPad.role === 'CAP_POS' ||
+        toPad.role === 'CAP_NEG';
+      const isMotorPhase =
+        fromPad.role === 'MOTOR_PHASE_MOTOR' ||
+        fromPad.role === 'MOTOR_PHASE_ESC' ||
+        toPad.role === 'MOTOR_PHASE_MOTOR' ||
+        toPad.role === 'MOTOR_PHASE_ESC';
+      const radius = wire.awg
+        ? WIRE_GAUGE_META[wire.awg].radius
+        : isHeavyPower
+          ? 0.095
+          : isMotorPhase
+            ? 0.068
+            : 0.048;
       const tubularSegments = wire.waypoints && wire.waypoints.length > 0 ? 36 : 22;
 
       const geo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
@@ -1778,7 +1888,9 @@ export class DroneWorkbench3D {
   }
 
   private refreshWireAppearance(): void {
-    const faultWires = new Set(this.currentReport?.faultWireIds ?? []);
+    const faultWires = this.blindExamMode
+      ? new Set<string>()
+      : new Set(this.currentReport?.faultWireIds ?? []);
     for (const [id, wv] of this.wireVisuals.entries()) {
       const isFault = faultWires.has(id);
       const isSelected = id === this.selectedWireId;
@@ -1796,7 +1908,9 @@ export class DroneWorkbench3D {
   }
 
   private refreshPadHighlights(): void {
-    const faultPads = new Set(this.currentReport?.faultPadIds ?? []);
+    const faultPads = this.blindExamMode
+      ? new Set<string>()
+      : new Set(this.currentReport?.faultPadIds ?? []);
     for (const [padId, pv] of this.padVisuals.entries()) {
       const ringMat = pv.ringMesh.material as THREE.MeshBasicMaterial;
       if (padId === this.meterRedPadId) {
@@ -2096,7 +2210,9 @@ export class DroneWorkbench3D {
   private animateFaultEffects(dt: number, elapsed: number): void {
     const report = this.currentReport;
 
-    const faultWires = new Set(report?.faultWireIds ?? []);
+    const faultWires = this.blindExamMode
+      ? new Set<string>()
+      : new Set(report?.faultWireIds ?? []);
     const pulse = 0.45 + 0.45 * Math.sin(elapsed * 10);
     for (const [id, wv] of this.wireVisuals.entries()) {
       if (faultWires.has(id)) {
