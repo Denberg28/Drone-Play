@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.DronePlay" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="android:windowBackground">#E6EBF0</item>
-        <item name="android:statusBarColor">#217346</item>
-        <item name="android:navigationBarColor">#F3F3F3</item>
+        <item name="android:windowBackground">#EDF2F8</item>
+        <item name="android:statusBarColor">#0F2A52</item>
+        <item name="android:navigationBarColor">#F4F7FB</item>
     </style>
 </resources>

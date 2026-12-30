@@ -38,7 +38,7 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#E6EBF0"))
+            setBackgroundColor(Color.parseColor("#EDF2F8"))
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
             settings.apply {
@@ -135,6 +135,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "0.3.0-mvp"
+        fun getAppVersion(): String = "0.6.0-mvp"
     }
 }

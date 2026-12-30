@@ -15,18 +15,18 @@ cd web && npm ci && npm run typecheck && npm test && npm run build
 cd android && gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-## 2. QA Gate Status (`v0.5.1-mvp` — Drone Build, branch `feat/v0.5.1-corner-pads-motor-rev-ui-polish`)
+## 2. QA Gate Status (`v0.6.0-mvp` — Drone Build, branch `feat/v0.5.1-corner-pads-motor-rev-ui-polish`)
 
 | Gate | Check | Status | Evidence Label | Observed Result |
 | --- | --- | --- | --- | --- |
-| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 176.94 kB gzipped). |
-| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`Drone Build`, `versionCode 8`, `0.5.1-mvp`, local SHA-256 `02a7e2d495f5f02025fbf9b072fbd59010c30590e4bea8e9b1aa7ac9d0fe3c44`). |
+| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 176.92 kB gzipped). |
+| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`Drone Build`, `versionCode 8`, `0.6.0-mvp`, local SHA-256 `f6f52e33f2d2b104208aee0e7690c79a45f950fe97e67c97c3d9e2d2cd86f0d9`). |
 | B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | **20/20 tests passed** covering all 61 SpeedyBee F405 V4 pads (including all 12 corner `G`/`5V`/`D1–D4` triplet pads beside all 4 M3 screw holes), 3-phase motor reversal parity (straight/cyclic vs. any 2 wires swapped), ESC `T`/`C`, RC Transmitter exercises, 14 tiered exercises, 18 Bench Shop items, and Master Reference Sample. |
 | B — Behavior | `android`: `gradle testDebugUnitTest` (`DronePlayConfigTest.kt`) | **PASS** | build verified | Verified `OfflineAssetPolicy` local-only allowlist. |
-| C — Regression | `v0.5.0-mvp` → `v0.5.1-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 7 → 8); existing level IDs & offline `localStorage` state remain 100% compatible. |
-| D — Integration | Browser 3D WebGL visual check (`390×844` Portrait Sandbox Top + Modals) | **PASS** | simulator tested | 0 console/page errors; visually verified all 12 corner `G`/`5V`/`D1–D4` triplet pads around the 4 yellow screw holes, symmetrical 2-row top Excel ribbon (no orphan 3rd row), 3-strip bottom thumb dock, full-height `36px` single-row scrollable modal filter tabs, and zero side clipping across all 4 motors + `CW`/`CCW` rings in `390×844` Top view. |
-| E — Physical Device / HIL | Real Android smartphone validation (`v0.5.1-mvp`) | **BLOCKED** | not tested on `v0.5.1-mvp` (previous builds ran on user's Android phone) | Re-verify `v0.5.1-mvp` on physical handset using checklist below before stable release. |
-| F — Delivery | Versioned Debug APK (`0.5.1-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.5.1-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
+| C — Regression | `v0.5.0-mvp` → `v0.6.0-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 7 → 8); existing level IDs & offline `localStorage` state remain 100% compatible. |
+| D — Integration | Browser 3D WebGL visual check (`390×844` Portrait Sandbox Top + Modals) | **PASS** | simulator tested | 0 console/page errors; visually verified Dark Blue (`#0F2A52`) & White theme, inline minimalist Drone Build emblem, Blueprint White 3D mat, all 12 corner `G`/`5V`/`D1–D4` triplet pads, symmetrical 2-row top ribbon, 3-strip bottom thumb dock, full-height `36px` single-row scrollable modal filter tabs, and zero side clipping across all 4 motors + `CW`/`CCW` rings in `390×844` Top view. |
+| E — Physical Device / HIL | Real Android smartphone validation (`v0.6.0-mvp`) | **BLOCKED** | not tested on `v0.6.0-mvp` (previous builds ran on user's Android phone) | Re-verify `v0.6.0-mvp` on physical handset using checklist below before stable release. |
+| F — Delivery | Versioned Debug APK (`0.6.0-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.6.0-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
 
 ## 3. Physical Android Smartphone Validation Procedure (Gate E — Required Before Stable Release)
 

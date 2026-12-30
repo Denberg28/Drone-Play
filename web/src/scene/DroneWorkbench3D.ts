@@ -137,13 +137,13 @@ export class DroneWorkbench3D {
     this.callbacks = callbacks;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#dfe5ec');
-    this.scene.fog = new THREE.Fog('#dfe5ec', 34, 64);
+    this.scene.background = new THREE.Color('#e5ecf5');
+    this.scene.fog = new THREE.Fog('#e5ecf5', 38, 72);
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 320);
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 90);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 95);
     this.applyResponsiveCameraPreset('iso');
 
     this.renderer = new THREE.WebGLRenderer({
@@ -167,7 +167,7 @@ export class DroneWorkbench3D {
     this.applyResponsiveCameraPreset('iso');
 
     this.setupLighting();
-    this.buildWorkbenchSurface('#e6ebf0');
+    this.buildWorkbenchSurface('#eef3f9');
     this.buildCarbonFrame();
     this.buildAllHardwareComponents();
     this.scene.add(this.wiresGroup);
@@ -256,10 +256,10 @@ export class DroneWorkbench3D {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 1024, 1024);
 
-    const isDark = baseHex.toLowerCase().startsWith('#1');
-    const gridStroke = isDark ? 'rgba(226, 232, 240, 0.08)' : 'rgba(100, 116, 139, 0.18)';
-    const borderStroke = isDark ? 'rgba(226, 232, 240, 0.2)' : 'rgba(33, 115, 70, 0.45)';
-    const labelColor = isDark ? 'rgba(226, 232, 240, 0.45)' : 'rgba(33, 115, 70, 0.72)';
+    const isDark = baseHex.toLowerCase().startsWith('#1') || baseHex.toLowerCase().startsWith('#0');
+    const gridStroke = isDark ? 'rgba(226, 232, 240, 0.08)' : 'rgba(15, 42, 82, 0.10)';
+    const borderStroke = isDark ? 'rgba(226, 232, 240, 0.24)' : 'rgba(15, 42, 82, 0.45)';
+    const labelColor = isDark ? 'rgba(226, 232, 240, 0.5)' : 'rgba(15, 42, 82, 0.78)';
 
     // Crisp Excel-style flat drafting gridlines
     ctx.strokeStyle = gridStroke;
@@ -1341,7 +1341,7 @@ export class DroneWorkbench3D {
 
     const ringRadius = isHeavyPower ? 0.25 : isCornerPad ? 0.095 : 0.12;
     const ringMat = new THREE.MeshBasicMaterial({
-      color: '#217346',
+      color: '#0f2a52',
       side: THREE.DoubleSide,
       transparent: true,
       depthWrite: false,

@@ -1,32 +1,32 @@
-/* UI — Theme colors (Flat Microsoft Excel Engineering Aesthetic)
-   Zero gradients, zero glass blur, crisp 1px spreadsheet gridlines, and
-   classic Excel green (#217346) ribbon chrome over a light drafting canvas. */
+/* UI — Theme colors (Flat Dark Blue & White Engineering Aesthetic)
+   Zero gradients, zero glass blur, crisp 1px blueprint gridlines, and
+   deep aerospace dark blue (#0f2a52) ribbon chrome over pure white surfaces. */
 :root {
-  --excel-green: #217346;
-  --excel-green-dark: #185c37;
-  --excel-green-soft: #e2efda;
-  --excel-border: #c6c6c6;
-  --excel-grid: #d9d9d9;
+  --excel-green: #0f2a52;
+  --excel-green-dark: #091c3a;
+  --excel-green-soft: #e6eef8;
+  --excel-border: #c5d1e0;
+  --excel-grid: #dce4ef;
 
-  --bg-canvas: #e6ebf0;
-  --surface-ribbon: #217346;
-  --surface-bar: #f3f3f3;
+  --bg-canvas: #edf2f8;
+  --surface-ribbon: #0f2a52;
+  --surface-bar: #f4f7fb;
   --surface-cell: #ffffff;
-  --surface-cell-alt: #f8f9fa;
+  --surface-cell-alt: #f8fafd;
 
-  --text-primary: #1f2328;
-  --text-secondary: #525965;
-  --text-muted: #6e7781;
+  --text-primary: #0f1d33;
+  --text-secondary: #475872;
+  --text-muted: #6b7c96;
   --text-on-green: #ffffff;
 
   --accent-amber: #b45309;
   --accent-amber-soft: #fff2cc;
-  --accent-safe: #185c37;
-  --accent-safe-soft: #e2efda;
+  --accent-safe: #15803d;
+  --accent-safe-soft: #dcfce7;
   --accent-danger: #c00000;
   --accent-danger-soft: #fce4d6;
-  --accent-info: #0f6cbd;
-  --accent-info-soft: #deecf9;
+  --accent-info: #1d4ed8;
+  --accent-info-soft: #e6eef8;
 
   /* UI — Spacing and sharp flat corners */
   --radius-flat: 2px;
@@ -197,12 +197,12 @@ body {
 }
 
 .pill-primary:hover {
-  background: #f0f6f2;
+  background: #eef4fc;
 }
 
 .pill-boards {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.34);
   color: #ffffff;
 }
 
@@ -214,12 +214,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.brand-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 1px;
-  background: var(--excel-green);
+.brand-mark {
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
+  display: inline-block;
+  color: var(--excel-green);
 }
 
 .chevron {
@@ -236,7 +236,7 @@ body {
 .rank-tag {
   font-size: 11px;
   font-weight: 500;
-  color: #d9f2e3;
+  color: #d6e4f7;
   padding-left: 6px;
   border-left: 1px solid rgba(255, 255, 255, 0.3);
 }
@@ -249,7 +249,7 @@ body {
   justify-content: center;
   flex-shrink: 0;
   border-radius: var(--radius-flat);
-  background: #185c37;
+  background: #091c3a;
   border: 1px solid rgba(255, 255, 255, 0.25);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -271,7 +271,7 @@ body {
 
 .hud-top .segmented-group {
   border-color: rgba(255, 255, 255, 0.32);
-  background: rgba(0, 0, 0, 0.14);
+  background: rgba(0, 0, 0, 0.2);
 }
 
 .seg-btn {
@@ -293,7 +293,7 @@ body {
 }
 
 .hud-top .seg-btn {
-  color: #e6f4ec;
+  color: #e6effa;
   border-right-color: rgba(255, 255, 255, 0.22);
 }
 
@@ -913,7 +913,7 @@ body {
   margin: 3px 0 0;
   font-size: 11.5px;
   line-height: 1.35;
-  color: #d9f2e3;
+  color: #d6e4f7;
 }
 
 .modal-section-gap {
@@ -1178,9 +1178,9 @@ body {
 }
 
 .tier-reference {
-  background: #e2efda;
-  color: #185c37;
-  border-color: #217346;
+  background: var(--excel-green-soft);
+  color: var(--excel-green-dark);
+  border-color: var(--excel-green);
 }
 
 .tier-sandbox {
