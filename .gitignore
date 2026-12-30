@@ -1,0 +1,28 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Node / Web build
+web/node_modules/
+web/dist/
+web/coverage/
+*.tsbuildinfo
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/*.iml
+android/captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Local release staging
+artifacts/
