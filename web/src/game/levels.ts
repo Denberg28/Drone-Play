@@ -96,10 +96,10 @@ export const SHOP_ITEMS: ShopItem[] = [
   {
     id: 'mat_slate',
     category: 'mat',
-    name: 'Excel Drafting Sheet',
-    description: 'Clean flat light-grey spreadsheet drafting grid for maximum PCB and wire contrast.',
+    name: 'Blueprint White Sheet',
+    description: 'Clean flat white-and-navy drafting grid for maximum PCB and wire contrast.',
     cost: 0,
-    value: '#e6ebf0',
+    value: '#eef3f9',
   },
   {
     id: 'mat_blue',

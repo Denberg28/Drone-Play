@@ -407,4 +407,88 @@ describe('Drone Play Circuit & Fault Engine', () => {
     expect(armedReport.subsystems.txArmed).toBe(true);
     expect(armedReport.estimatedCurrentAmps).toBeGreaterThan(idleReport.estimatedCurrentAmps);
   });
+
+  it('powers peripherals from all 4 corner 5V/G triplets beside the M3 screw holes while rejecting D1-D4 for servo PWM', () => {
+    for (const c of [1, 2, 3, 4] as const) {
+      const ok = simulateCircuit(
+        [
+          ...CLEAN_POWER_WIRES,
+          w(`c5_${c}`, `fc:5v_c${c}`, 'servo:5v'),
+          w(`cg_${c}`, `fc:gnd_c${c}`, 'servo:gnd'),
+          w(`cp_${c}`, 'fc:s9', 'servo:pwm'),
+        ],
+        { powered: true, smokeStopperEnabled: true },
+      );
+      expect(ok.faults).toHaveLength(0);
+      expect(ok.subsystems.servoActive).toBe(true);
+
+      const badD = simulateCircuit(
+        [
+          ...CLEAN_POWER_WIRES,
+          w(`c5b_${c}`, `fc:5v_c${c}`, 'servo:5v'),
+          w(`cgb_${c}`, `fc:gnd_c${c}`, 'servo:gnd'),
+          w(`cd_${c}`, `fc:led_d${c}`, 'servo:pwm'),
+        ],
+        { powered: true, smokeStopperEnabled: true },
+      );
+      expect(
+        badD.faults.some((f) => f.code === 'SIGNAL_MISMATCH' && f.affectedPadIds.includes(`fc:led_d${c}`)),
+      ).toBe(true);
+      expect(badD.subsystems.servoActive).toBe(false);
+    }
+  });
+
+  it('physically reverses 3-phase motor rotation when any 2 phase wires are swapped and preserves direction on straight/cyclic wiring', () => {
+    // M1 (expected CW): straight A-B-C => normal CW
+    // M2 (expected CCW): swapped A<->C (in CLEAN_FULL_QUAD_WIRES) => reversed CW!
+    // M3 (expected CCW): cyclic B-C-A => normal CCW
+    // M4 (expected CW): swapped A<->B => reversed CCW!
+    const customMotors = [
+      ...CLEAN_POWER_WIRES,
+      w('s1', 'fc:m1', 'esc:sig_m1'),
+      w('s2', 'fc:m2', 'esc:sig_m2'),
+      w('s3', 'fc:m3', 'esc:sig_m3'),
+      w('s4', 'fc:m4', 'esc:sig_m4'),
+      // M1 straight [0, 1, 2] -> even (0 inversions) -> CW
+      w('m1a', 'esc:m1_a', 'motor1:a'),
+      w('m1b', 'esc:m1_b', 'motor1:b'),
+      w('m1c', 'esc:m1_c', 'motor1:c'),
+      // M2 swapped A<->C [2, 1, 0] -> odd (3 inversions) -> reversed from CCW to CW
+      w('m2a', 'esc:m2_c', 'motor2:a'),
+      w('m2b', 'esc:m2_b', 'motor2:b'),
+      w('m2c', 'esc:m2_a', 'motor2:c'),
+      // M3 cyclic shift [1, 2, 0] -> even (2 inversions) -> normal CCW
+      w('m3a', 'esc:m3_b', 'motor3:a'),
+      w('m3b', 'esc:m3_c', 'motor3:b'),
+      w('m3c', 'esc:m3_a', 'motor3:c'),
+      // M4 swapped A<->B [1, 0, 2] -> odd (1 inversion) -> reversed from CW to CCW
+      w('m4a', 'esc:m4_b', 'motor4:a'),
+      w('m4b', 'esc:m4_a', 'motor4:b'),
+      w('m4c', 'esc:m4_c', 'motor4:c'),
+    ];
+
+    const report = simulateCircuit(customMotors, { powered: true, smokeStopperEnabled: true });
+    expect(report.faults).toHaveLength(0);
+
+    const m1 = report.subsystems.motors.find((m) => m.motorIndex === 1)!;
+    const m2 = report.subsystems.motors.find((m) => m.motorIndex === 2)!;
+    const m3 = report.subsystems.motors.find((m) => m.motorIndex === 3)!;
+    const m4 = report.subsystems.motors.find((m) => m.motorIndex === 4)!;
+
+    expect(m1.actualDirection).toBe('CW');
+    expect(m1.directionReversed).toBe(false);
+    expect(m1.spinning).toBe(true);
+
+    expect(m2.actualDirection).toBe('CW');
+    expect(m2.directionReversed).toBe(true);
+    expect(m2.spinning).toBe(true);
+
+    expect(m3.actualDirection).toBe('CCW');
+    expect(m3.directionReversed).toBe(false);
+    expect(m3.spinning).toBe(true);
+
+    expect(m4.actualDirection).toBe('CCW');
+    expect(m4.directionReversed).toBe(true);
+    expect(m4.spinning).toBe(true);
+  });
 });

@@ -201,6 +201,10 @@ export interface MotorStatus {
   signalConnected: boolean;
   /** Betaflight default props-in rotation: M1 CW, M2 CCW, M3 CCW, M4 CW */
   expectedDirection: 'CW' | 'CCW';
+  /** Physical 3-phase spin direction derived from A/B/C wire permutation parity */
+  actualDirection: 'CW' | 'CCW' | null;
+  /** True when swapping any 2 of the 3 phase wires reverses the physical spin direction */
+  directionReversed: boolean;
   spinning: boolean;
   faulted: boolean;
 }

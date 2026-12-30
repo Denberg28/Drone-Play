@@ -14,7 +14,7 @@
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23217346'/%3E%3Cpath d='M18,18 L25,25 M46,18 L39,25 M18,46 L25,39 M46,46 L39,39' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Crect x='25' y='25' width='14' height='14' fill='none' stroke='%23ffffff' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='5' fill='none' stroke='%23ffffff' stroke-width='2.8'/%3E%3Ccircle cx='48' cy='16' r='5' fill='none' stroke='%23ffffff' stroke-width='2.8'/%3E%3Ccircle cx='16' cy='48' r='5' fill='none' stroke='%23ffffff' stroke-width='2.8'/%3E%3Ccircle cx='48' cy='48' r='5' fill='none' stroke='%23ffffff' stroke-width='2.8'/%3E%3Ccircle cx='32' cy='32' r='2.2' fill='%23ffffff'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230f2a52'/%3E%3Cpath d='M19,19 L25,25 M45,19 L39,25 M19,45 L25,39 M45,45 L39,39' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round'/%3E%3Crect x='24' y='24' width='16' height='16' fill='none' stroke='%23ffffff' stroke-width='2.8'/%3E%3Cpath d='M32,27.5 L35.8,35 L32,33.3 L28.2,35 Z' fill='%23ffffff'/%3E%3Ccircle cx='15' cy='15' r='5.5' fill='none' stroke='%23ffffff' stroke-width='2.6'/%3E%3Ccircle cx='49' cy='15' r='5.5' fill='none' stroke='%23ffffff' stroke-width='2.6'/%3E%3Ccircle cx='15' cy='49' r='5.5' fill='none' stroke='%23ffffff' stroke-width='2.6'/%3E%3Ccircle cx='49' cy='49' r='5.5' fill='none' stroke='%23ffffff' stroke-width='2.6'/%3E%3Ccircle cx='15' cy='15' r='1.7' fill='%23ffffff'/%3E%3Ccircle cx='49' cy='15' r='1.7' fill='%23ffffff'/%3E%3Ccircle cx='15' cy='49' r='1.7' fill='%23ffffff'/%3E%3Ccircle cx='49' cy='49' r='1.7' fill='%23ffffff'/%3E%3C/svg%3E"
     />
   </head>
   <body>
@@ -25,18 +25,36 @@
       <!-- Non-overlapping Top HUD Stack (Header + Compact Subbar + Collapsible Mission Drawer) -->
       <div class="hud-overlay-top">
         <header class="hud-top">
-          <div class="hud-top-left">
-            <button id="btn-levels" class="pill-btn pill-primary" type="button" title="Select Exercise Level">
-              <span class="brand-dot" aria-hidden="true"></span>
-              <span id="hud-level-label">Lvl 1 · Power Bus</span>
+          <div class="hud-ribbon-row row-primary">
+            <button id="btn-levels" class="pill-btn pill-primary pill-level-picker" type="button" title="Select Exercise Level">
+              <span class="level-picker-left">
+                <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+                  <path d="M19,19 L25,25 M45,19 L39,25 M19,45 L25,39 M45,45 L39,39" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
+                  <rect x="23" y="23" width="18" height="18" fill="none" stroke="currentColor" stroke-width="4"/>
+                  <path d="M32,27 L36,35 L32,33.2 L28,35 Z" fill="currentColor"/>
+                  <circle cx="14" cy="14" r="6" fill="none" stroke="currentColor" stroke-width="3.8"/>
+                  <circle cx="50" cy="14" r="6" fill="none" stroke="currentColor" stroke-width="3.8"/>
+                  <circle cx="14" cy="50" r="6" fill="none" stroke="currentColor" stroke-width="3.8"/>
+                  <circle cx="50" cy="50" r="6" fill="none" stroke="currentColor" stroke-width="3.8"/>
+                </svg>
+                <span id="hud-level-label" class="ellipsis-text">Lvl 1 · Power Bus</span>
+              </span>
               <span class="chevron" aria-hidden="true">▾</span>
             </button>
             <div id="hud-progress-chip" class="status-chip" aria-live="polite">0/4</div>
+            <div class="hud-icon-pair">
+              <button id="btn-beep-test" class="icon-btn" type="button" aria-label="Motor Beep Diagnostic" title="Run Motor Beep Diagnostic">
+                🔔
+              </button>
+              <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Audio">
+                🔊
+              </button>
+            </div>
           </div>
 
-          <div class="hud-top-right">
-            <button id="btn-boards" class="pill-btn pill-boards" type="button" title="Select Real FC &amp; GPS Boards">
-              <span id="hud-board-label">SB F405 V4 · HGLRC M10</span>
+          <div class="hud-ribbon-row row-secondary">
+            <button id="btn-boards" class="pill-btn pill-boards pill-board-picker" type="button" title="Select Real FC &amp; GPS Boards">
+              <span id="hud-board-label" class="ellipsis-text">SB F405 V4 · HGLRC M10</span>
               <span class="chevron" aria-hidden="true">▾</span>
             </button>
             <button id="btn-shop" class="pill-btn pill-coins" type="button" title="Open Bench Shop">
@@ -44,17 +62,11 @@
               <span id="hud-coins">0</span>
               <span id="hud-rank" class="rank-tag">Bench Apprentice</span>
             </button>
-            <div class="segmented-group" role="group" aria-label="3D View Layout">
+            <div class="segmented-group view-seg" role="group" aria-label="3D View Layout">
               <button id="btn-view-spread" class="seg-btn active" type="button">Spread</button>
               <button id="btn-view-stack" class="seg-btn" type="button">Stack</button>
               <button id="btn-cam-top" class="seg-btn" type="button" title="Top-down Soldering View">Top</button>
             </div>
-            <button id="btn-beep-test" class="icon-btn" type="button" aria-label="Motor Beep Diagnostic" title="Run Motor Beep Diagnostic">
-              🔔
-            </button>
-            <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Audio">
-              🔊
-            </button>
           </div>
         </header>
 
@@ -90,9 +102,12 @@
               </div>
             </div>
 
-            <!-- Betaflight Motor Rotation Direction Strip (CW / CCW) -->
+            <!-- Betaflight Motor Rotation Direction Strip (CW / CCW + Live Phase-Swap Reversal) -->
             <div id="motor-dir-bar" class="motor-dir-bar hidden" aria-label="Motor Rotation Direction">
-              <div class="motor-dir-head">MOTOR ROTATION (BETAFLIGHT PROPS-IN)</div>
+              <div class="motor-dir-head">
+                <span>MOTOR ROTATION (PROPS-IN)</span>
+                <span id="motor-dir-note" class="motor-dir-note">Swap 2 wires to reverse</span>
+              </div>
               <div class="motor-dir-grid">
                 <div id="mdir-1" class="mdir-cell dir-cw">M1 RR · CW ↻</div>
                 <div id="mdir-2" class="mdir-cell dir-ccw">M2 FR · CCW ↺</div>
@@ -180,21 +195,24 @@
       <!-- Live Action Toast Banner -->
       <div id="bench-toast" class="bench-toast hidden" role="status" aria-live="polite"></div>
 
-      <!-- Bottom Ergonomic Thumb Dock -->
+      <!-- Bottom Ergonomic Thumb Dock (3 Balanced Symmetrical Strips) -->
       <footer class="hud-bottom">
         <div class="dock-row dock-tools">
-          <div class="segmented-group" role="group" aria-label="Workbench Tool Mode">
+          <div class="segmented-group tool-seg" role="group" aria-label="Workbench Tool Mode">
             <button id="tool-wire" class="seg-btn active" type="button">Wire</button>
             <button id="tool-cut" class="seg-btn" type="button">Cut</button>
             <button id="tool-probe" class="seg-btn" type="button">Probe</button>
           </div>
 
-          <div id="color-swatches" class="color-swatches" role="group" aria-label="Silicone Wire Color"></div>
-
           <div class="utility-actions">
             <button id="btn-undo" class="util-btn" type="button" title="Undo last wire edit">Undo</button>
             <button id="btn-reset-level" class="util-btn" type="button" title="Reset current level wires">Reset</button>
           </div>
+        </div>
+
+        <div class="dock-row dock-swatches">
+          <span class="dock-micro-label">WIRE</span>
+          <div id="color-swatches" class="color-swatches" role="group" aria-label="Silicone Wire Color"></div>
         </div>
 
         <div class="dock-row dock-power">
@@ -205,7 +223,7 @@
 
           <button id="btn-smoke-stopper" class="action-btn btn-stopper active" type="button" aria-pressed="true">
             <span class="btn-kicker">SAFETY LIMITER</span>
-            <span id="stopper-label" class="btn-main">Smoke Stopper: ON</span>
+            <span id="stopper-label" class="btn-main">Stopper: ON</span>
           </button>
 
           <button id="btn-power" class="action-btn btn-power" type="button" aria-pressed="false">
@@ -220,7 +238,7 @@
         <!-- Real Hardware Board & GPS Selector Modal -->
         <section id="modal-boards" class="modal-card hidden" role="dialog" aria-labelledby="boards-heading">
           <div class="modal-head">
-            <div>
+            <div class="modal-head-text">
               <h2 id="boards-heading">Hardware Boards &amp; GPS Modules</h2>
               <p class="modal-sub">Switch real-world FC silkscreens, UARTs, and GPS pin orders anytime.</p>
             </div>
@@ -229,7 +247,7 @@
           <div class="modal-list">
             <div class="section-label">FLIGHT CONTROLLER BOARD</div>
             <div id="fc-board-list" class="modal-sublist"></div>
-            <div class="section-label" style="margin-top: 6px;">GPS + COMPASS MODULE (REAL PIN ORDERS)</div>
+            <div class="section-label modal-section-gap">GPS + COMPASS MODULE (REAL PIN ORDERS)</div>
             <div id="gps-module-list" class="modal-sublist"></div>
           </div>
         </section>
@@ -237,7 +255,7 @@
         <!-- Level Selector Modal (Categorized: Beginner, Intermediate, Advanced, Expert, Reference, Sandbox) -->
         <section id="modal-levels" class="modal-card hidden" role="dialog" aria-labelledby="levels-heading">
           <div class="modal-head">
-            <div>
+            <div class="modal-head-text">
               <h2 id="levels-heading">FPV Wiring Exercises</h2>
               <p id="levels-sub-text" class="modal-sub">14 exercises across Beginner–Expert tiers + unlockable Full Connection Reference.</p>
             </div>
@@ -250,7 +268,7 @@
         <!-- Master Build Reference Pinout Sheet Modal (Unlocked after all 14 exercises) -->
         <section id="modal-reference" class="modal-card hidden" role="dialog" aria-labelledby="ref-heading">
           <div class="modal-head">
-            <div>
+            <div class="modal-head-text">
               <h2 id="ref-heading">Full Connection Pinout Sheet</h2>
               <p id="ref-board-sub" class="modal-sub">Real-world pad-to-pad wiring reference for your active FC &amp; GPS board.</p>
             </div>
@@ -260,18 +278,20 @@
             <div class="ref-motor-banner">
               <strong>Betaflight Motor Rotation:</strong> M1 Rear-Right <strong>CW ↻</strong> · M2 Front-Right <strong>CCW ↺</strong> · M3 Rear-Left <strong>CCW ↺</strong> · M4 Front-Left <strong>CW ↻</strong>
             </div>
-            <table class="ref-pinout-table" aria-label="Full Drone Wiring Pinout Table">
-              <thead>
-                <tr>
-                  <th>Subsystem</th>
-                  <th>From Pad</th>
-                  <th>To Pad</th>
-                  <th>Wire</th>
-                  <th>Build Note</th>
-                </tr>
-              </thead>
-              <tbody id="ref-pinout-tbody"></tbody>
-            </table>
+            <div class="ref-table-wrap">
+              <table class="ref-pinout-table" aria-label="Full Drone Wiring Pinout Table">
+                <thead>
+                  <tr>
+                    <th>Subsystem</th>
+                    <th>From Pad</th>
+                    <th>To Pad</th>
+                    <th>Wire</th>
+                    <th>Build Note</th>
+                  </tr>
+                </thead>
+                <tbody id="ref-pinout-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
