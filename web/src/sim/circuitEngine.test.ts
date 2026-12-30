@@ -166,20 +166,27 @@ describe('Drone Play Circuit & Fault Engine', () => {
     });
     expect(tbsH7.faults.some((f) => f.code === 'UART_CROSSOVER_ERROR' && f.title.includes('TX6'))).toBe(true);
 
-    // Verify exact audited SpeedyBee F405 V4 pads:
-    // Top-right RX: G · 4V5 · R2 · T2 (R2 is LEFT of T2)
+    // Verify exact photo-audited SpeedyBee F405 V4 pads:
+    // Top outer row (cols 7–10): G · 4V5 · R2 · T2 (R2 is LEFT of T2)
     // Bottom inner I2C: SDA · SCL above outer 4V5 · G · T6 · R6 · 9V
-    // Bottom-rear ESC bus: M4 · M3 · M2 · M1 · BAT · GND (aligned 1:1 with BLS 55A ESC)
+    // Rear 8-pin ESC header: T · C · M4 · M3 · M2 · M1 · V · G (aligned 1:1 with BLS 55A ESC)
     const v4Hw = { fcBoardId: 'speedybee_f405_v4' as const, gpsModuleId: 'hglrc_m100' as const };
+    const v4TopY = FC_BOARD_PROFILES.speedybee_f405_v4.size.y / 2;
     expect(getEffectivePadLabel('fc:rx1', v4Hw)).toBe('R2');
     expect(getEffectivePadLabel('fc:tx1', v4Hw)).toBe('T2');
     expect(getEffectivePadLabel('fc:tx2', v4Hw)).toBe('T6');
+    expect(getEffectivePadLabel('fc:vbat', v4Hw)).toBe('V');
+    expect(getEffectivePadLabel('fc:gnd', v4Hw)).toBe('G');
+    expect(getEffectivePadLocalPos('fc:rx1', v4Hw).y).toBeLessThanOrEqual(v4TopY + 0.01);
     expect(getEffectivePadLocalPos('fc:rx1', v4Hw).z).toBeLessThan(0);
     expect(getEffectivePadLocalPos('fc:rx1', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:tx1', v4Hw).x);
     expect(getEffectivePadLocalPos('fc:sda', v4Hw).z).toBeLessThan(getEffectivePadLocalPos('fc:5v_u2', v4Hw).z);
     expect(getEffectivePadLocalPos('fc:5v_u2', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:tx2', v4Hw).x);
     expect(getEffectivePadLocalPos('fc:m4', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:m1', v4Hw).x);
     expect(getEffectivePadLocalPos('fc:vbat', v4Hw).x).toBeLessThan(getEffectivePadLocalPos('fc:gnd', v4Hw).x);
+    expect(getEffectivePadLocalPos('fc:m4', v4Hw).x).toBeCloseTo(getEffectivePadLocalPos('esc:sig_m4', v4Hw).x, 3);
+    expect(getEffectivePadLocalPos('fc:vbat', v4Hw).x).toBeCloseTo(getEffectivePadLocalPos('esc:vbat_out', v4Hw).x, 3);
+    expect(getEffectivePadLocalPos('fc:gnd', v4Hw).x).toBeCloseTo(getEffectivePadLocalPos('esc:gnd_out', v4Hw).x, 3);
 
     // Verify exact audited SpeedyBee F405 WING APP pads:
     // Top edge: 9V · SCL · 4V5 · T3 · R3 · GND · SDA

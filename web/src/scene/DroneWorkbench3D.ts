@@ -402,60 +402,87 @@ export class DroneWorkbench3D {
     }
 
     if (comp.id === 'esc') {
+      const topY = comp.size.y / 2;
       const pcb = new THREE.Mesh(
         new THREE.BoxGeometry(comp.size.x, comp.size.y, comp.size.z),
-        new THREE.MeshStandardMaterial({ color: '#141920', roughness: 0.55, metalness: 0.2 }),
+        new THREE.MeshStandardMaterial({ color: '#171b21', roughness: 0.52, metalness: 0.2 }),
       );
       pcb.castShadow = true;
       pcb.receiveShadow = true;
       group.add(pcb);
 
-      const fetMat = new THREE.MeshStandardMaterial({ color: '#272f3b', roughness: 0.35, metalness: 0.45 });
-      for (const side of [-1.05, 1.05]) {
-        for (let r = -0.9; r <= 0.9; r += 0.6) {
-          const fet = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.34), fetMat);
-          fet.position.set(side, 0.18, r);
-          group.add(fet);
-        }
+      // 4 Yellow silicone mounting grommets + circled motor bank numbers (4, 2, 3, 1) matching real BLS 55A ESC
+      const grommetMat = new THREE.MeshStandardMaterial({
+        color: '#eab308',
+        roughness: 0.4,
+        metalness: 0.25,
+      });
+      const escCorners: Array<[number, number, string, number]> = [
+        [-1.64, -1.48, '4', 0.36],
+        [1.64, -1.48, '2', -0.36],
+        [-1.64, 1.48, '3', 0.36],
+        [1.64, 1.48, '1', -0.36],
+      ];
+      for (const [gx, gz, num, dx] of escCorners) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.055, 8, 16), grommetMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(gx, topY + 0.02, gz);
+        group.add(ring);
+
+        const numTag = this.createFlatSilkscreenPlane(num, '#e2e8f0', 0.28, 0.18);
+        numTag.position.set(gx + dx, topY + 0.015, gz + (gz < 0 ? 0.32 : -0.32));
+        group.add(numTag);
       }
 
-      // Raised center aluminum heatsink plate (zero clipping with MOSFETs!)
+      // Low-profile gunmetal aluminum heatsink matching SpeedyBee 55A 3-6S 4in1 photo (never obscures labels)
       const heatsink = new THREE.Mesh(
-        new THREE.BoxGeometry(1.55, 0.1, 1.65),
-        new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.35, metalness: 0.6 }),
+        new THREE.BoxGeometry(2.05, 0.045, 1.85),
+        new THREE.MeshStandardMaterial({ color: '#373e47', roughness: 0.35, metalness: 0.65 }),
       );
-      heatsink.position.set(0, 0.2, -0.1);
+      heatsink.position.set(0, topY + 0.022, -0.02);
       group.add(heatsink);
 
-      const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.22, 0.6, 14),
-        new THREE.MeshStandardMaterial({ color: '#0f766e', roughness: 0.35, metalness: 0.5 }),
-      );
-      cap.rotation.z = Math.PI / 2;
-      cap.position.set(0, 0.32, 1.08);
-      group.add(cap);
+      const title = this.createBoardSilkscreen('55A · 4in1 · SpeedyBee', '#f8fafc', '#2b313a', 1.85, 0.42);
+      title.position.set(0, topY + 0.048, -0.08);
+      group.add(title);
 
+      // Top 8-pin white JST-SH ESC connector outline beneath flush gold pin pads (matches FC 8-pin harness 1:1)
+      const jstBase = new THREE.Mesh(
+        new THREE.BoxGeometry(2.68, 0.004, 0.34),
+        new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 }),
+      );
+      jstBase.position.set(0, topY + 0.002, -1.68);
+      group.add(jstBase);
+      this.addDecorativeFlatPad(group, -1.155, topY, -1.68, 'T', 0.24, '#cbd5e1');
+      this.addDecorativeFlatPad(group, -0.825, topY, -1.68, 'C', 0.24, '#cbd5e1');
+
+      // Bottom XT60 polarity silkscreen marks matching BLS 55A photo
+      const negMark = this.createFlatSilkscreenPlane('(-)', '#cbd5e1', 0.34, 0.18);
+      negMark.position.set(-1.08, topY + 0.014, 1.62);
+      group.add(negMark);
+      const posMark = this.createFlatSilkscreenPlane('(+)', '#fca5a5', 0.34, 0.18);
+      posMark.position.set(1.08, topY + 0.014, 1.62);
+      group.add(posMark);
+
+      // Low-profile SMD power LED
       const escLedMat = new THREE.MeshStandardMaterial({
         color: '#22c55e',
         emissive: '#22c55e',
         emissiveIntensity: 0.05,
       });
       this.statusLeds.set('esc_pwr', escLedMat);
-      const led = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.18), escLedMat);
-      led.position.set(0, 0.27, 0.42);
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.16), escLedMat);
+      led.position.set(0, topY + 0.06, 0.45);
       group.add(led);
-
-      const title = this.createBoardSilkscreen('55A 4-IN-1', '#f8fafc', '#1f2937', 1.48, 0.42);
-      title.position.set(0, 0.275, -0.18);
-      group.add(title);
       return;
     }
 
     if (comp.id === 'fc') {
       const profile = FC_BOARD_PROFILES[this.hardware.fcBoardId] ?? FC_BOARD_PROFILES.speedybee_f405_v4;
+      const topY = profile.size.y / 2;
       const pcb = new THREE.Mesh(
         new THREE.BoxGeometry(profile.size.x, profile.size.y, profile.size.z),
-        new THREE.MeshStandardMaterial({ color: profile.pcbColorHex, roughness: 0.5, metalness: 0.25 }),
+        new THREE.MeshStandardMaterial({ color: profile.pcbColorHex, roughness: 0.5, metalness: 0.22 }),
       );
       pcb.castShadow = true;
       pcb.receiveShadow = true;
@@ -465,15 +492,20 @@ export class DroneWorkbench3D {
         profile.id === 'speedybee_f405_wing_app'
           ? '#eab308'
           : profile.id === 'speedybee_f405_v4'
-            ? '#ca8a04'
+            ? '#eab308'
             : '#ef4444';
       const grommetMat = new THREE.MeshStandardMaterial({
         color: ringColor,
         roughness: 0.4,
-        metalness: 0.35,
+        metalness: 0.3,
       });
-      const gx = profile.size.x / 2 - 0.34;
-      const gz = profile.id === 'speedybee_f405_wing_app' ? 1.38 : profile.size.z / 2 - 0.38;
+      const gx = profile.id === 'speedybee_f405_v4' ? 2.02 : profile.size.x / 2 - 0.34;
+      const gz =
+        profile.id === 'speedybee_f405_wing_app'
+          ? 1.38
+          : profile.id === 'speedybee_f405_v4'
+            ? 1.76
+            : profile.size.z / 2 - 0.38;
       for (const [mx, mz] of [
         [-gx, -gz],
         [gx, -gz],
@@ -482,49 +514,157 @@ export class DroneWorkbench3D {
       ]) {
         const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.055, 8, 16), grommetMat);
         ring.rotation.x = Math.PI / 2;
-        ring.position.set(mx, profile.size.y / 2 + 0.03, mz);
+        ring.position.set(mx, topY + 0.02, mz);
         group.add(ring);
       }
 
+      const metalPortMat = new THREE.MeshStandardMaterial({
+        color: '#cbd5e1',
+        roughness: 0.25,
+        metalness: 0.85,
+      });
+
+      if (profile.id === 'speedybee_f405_v4') {
+        // Photo-accurate SpeedyBee F405 V4 top face (Oscar Liang / SpeedyBee official PCB layout)
+        // 1. Top outer row decorative pads (cols 1–6: 5V G CAM CC R5 3V3; cols 7–10 are interactive G 4V5 R2 T2)
+        const topOuterLabels = ['5V', 'G', 'CAM', 'CC', 'R5', '3V3'];
+        const cols10 = [-1.485, -1.155, -0.825, -0.495, -0.165, 0.165, 0.495, 0.825, 1.155, 1.485];
+        for (let i = 0; i < topOuterLabels.length; i++) {
+          this.addDecorativeFlatPad(group, cols10[i], topY, -1.92, topOuterLabels[i], 0.24);
+        }
+
+        // 2. Top inner row (full 10-pad row: R3 T3 G M5 M6 M7 M8 TEL S9 SBUS)
+        const topInnerLabels = ['R3', 'T3', 'G', 'M5', 'M6', 'M7', 'M8', 'TEL', 'S9', 'SBUS'];
+        for (let i = 0; i < topInnerLabels.length; i++) {
+          this.addDecorativeFlatPad(group, cols10[i], topY, -1.44, topInnerLabels[i], 0.24);
+        }
+
+        // 3. Bottom inner row (cols 3–11 of 11-pad row: [SDA SCL] 5V G LED 5V BAT G 5V BZ+ BZ-)
+        const botInnerLabels = ['5V', 'G', 'LED', '5V', 'BAT', 'G', '5V', 'BZ+', 'BZ-'];
+        const cols11 = [-1.5, -1.2, -0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9, 1.2, 1.5];
+        for (let i = 0; i < botInnerLabels.length; i++) {
+          this.addDecorativeFlatPad(group, cols11[i + 2], topY, 0.86, botInnerLabels[i], -0.24, '#e2e8f0', 0.17);
+        }
+
+        // 4. Bottom outer row (cols 6–10 of 10-pad row: [4V5 G T6 R6 9V] G VTX T1 R1 SBUS)
+        const botOuterLabels = ['G', 'VTX', 'T1', 'R1', 'SBUS'];
+        for (let i = 0; i < botOuterLabels.length; i++) {
+          this.addDecorativeFlatPad(group, cols10[i + 5], topY, 1.36, botOuterLabels[i], -0.24);
+        }
+
+        // 5. Rear 8-pin ESC JST-SH connector outline beneath flush gold pin contacts (matches BLS 55A ESC 1:1)
+        const escPlug = new THREE.Mesh(
+          new THREE.BoxGeometry(2.68, 0.004, 0.34),
+          new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.55 }),
+        );
+        escPlug.position.set(0, topY + 0.002, 1.96);
+        group.add(escPlug);
+        this.addDecorativeFlatPad(group, -1.155, topY, 1.96, 'T', -0.25, '#cbd5e1');
+        this.addDecorativeFlatPad(group, -0.825, topY, 1.96, 'C', -0.25, '#cbd5e1');
+
+        // 6. Center low-profile authentic SMD components (never block silkscreen labels)
+        const mcu = new THREE.Mesh(
+          new THREE.BoxGeometry(0.84, 0.045, 0.84),
+          new THREE.MeshStandardMaterial({ color: '#272c35', roughness: 0.35, metalness: 0.35 }),
+        );
+        mcu.position.set(0.1, topY + 0.022, -0.28);
+        group.add(mcu);
+        const mcuText = this.createFlatSilkscreenPlane('STM32F405', '#cbd5e1', 0.76, 0.17);
+        mcuText.position.set(0.1, topY + 0.048, -0.28);
+        group.add(mcuText);
+
+        // Bluetooth chip + red ceramic antenna on left edge
+        const btChip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.035, 0.46),
+          new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.4 }),
+        );
+        btChip.position.set(-1.38, topY + 0.018, -0.34);
+        group.add(btChip);
+        const btAnt = new THREE.Mesh(
+          new THREE.BoxGeometry(0.18, 0.045, 0.42),
+          new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.4 }),
+        );
+        btAnt.position.set(-2.12, topY + 0.022, -0.78);
+        group.add(btAnt);
+
+        // Grey "100" 5V BEC inductor + BOOT button lower-left
+        const inductor = new THREE.Mesh(
+          new THREE.BoxGeometry(0.44, 0.05, 0.44),
+          new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.45, metalness: 0.35 }),
+        );
+        inductor.position.set(-0.76, topY + 0.025, 0.28);
+        group.add(inductor);
+        const bootBtn = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.04, 0.34),
+          metalPortMat,
+        );
+        bootBtn.position.set(-2.12, topY + 0.02, 0.32);
+        group.add(bootBtn);
+
+        // Silver USB-C port on RIGHT (+X) edge
+        const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.62), metalPortMat);
+        usbc.position.set(profile.size.x / 2 - 0.22, topY + 0.07, -0.22);
+        group.add(usbc);
+
+        // Crisp on-PCB SpeedyBee & F405 V4 silkscreens + forward arrow
+        const brandText = this.createFlatSilkscreenPlane('SpeedyBee', '#f8fafc', 1.18, 0.24);
+        brandText.position.set(1.36, topY + 0.016, 0.22);
+        group.add(brandText);
+        const modelText = this.createFlatSilkscreenPlane('F405 V4', '#fde047', 0.86, 0.2);
+        modelText.position.set(0.18, topY + 0.016, 0.42);
+        group.add(modelText);
+        const fwdArrow = this.createFlatSilkscreenPlane('▲', '#f8fafc', 0.34, 0.26);
+        fwdArrow.position.set(1.62, topY + 0.016, 0.46);
+        group.add(fwdArrow);
+
+        // Low-profile status LEDs (POWER / ELRS / GPS)
+        const ledDefs: Array<[string, string, number, number]> = [
+          ['fc_pwr', '#ef4444', 2.08, 0.34],
+          ['fc_elrs', '#38bdf8', 2.08, 0.56],
+          ['fc_gps', '#f59e0b', -2.12, -0.22],
+        ];
+        for (const [key, col, lx, lz] of ledDefs) {
+          const mat = new THREE.MeshStandardMaterial({
+            color: col,
+            emissive: col,
+            emissiveIntensity: 0.06,
+          });
+          this.statusLeds.set(key, mat);
+          const led = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.14), mat);
+          led.position.set(lx, topY + 0.016, lz);
+          group.add(led);
+        }
+        return;
+      }
+
+      // SpeedyBee F405 WING APP & TBS Lucid H743 Wing boards (low-profile SMD layout)
       const accentMat = new THREE.MeshStandardMaterial({
         color: profile.accentColorHex,
         roughness: 0.35,
         metalness: 0.5,
       });
       const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(profile.size.x - 1.1, 0.04, 0.07),
+        new THREE.BoxGeometry(profile.size.x - 1.1, 0.02, 0.06),
         accentMat,
       );
-      stripe.position.set(0, profile.size.y / 2 + 0.02, -1.06);
+      stripe.position.set(0, topY + 0.01, -1.06);
       group.add(stripe);
 
-      // Central MCU chip
-      const mcuSize = profile.id === 'tbs_lucid_h7_wing' ? 0.96 : 0.8;
+      const mcuSize = profile.id === 'tbs_lucid_h7_wing' ? 0.92 : 0.78;
       const mcu = new THREE.Mesh(
-        new THREE.BoxGeometry(mcuSize, 0.11, mcuSize),
+        new THREE.BoxGeometry(mcuSize, 0.045, mcuSize),
         new THREE.MeshStandardMaterial({ color: '#0f1319', roughness: 0.3, metalness: 0.4 }),
       );
-      mcu.position.set(0, profile.size.y / 2 + 0.055, -0.15);
+      mcu.position.set(0, topY + 0.022, -0.15);
       group.add(mcu);
 
-      // Schematic-accurate USB-C / MicroSD hardware placement:
-      // SpeedyBee F405 V4 has USB-C on the RIGHT (+X) edge; F405 WING APP has silver MicroSD top-center!
-      const metalPortMat = new THREE.MeshStandardMaterial({
-        color: '#cbd5e1',
-        roughness: 0.25,
-        metalness: 0.85,
-      });
-      if (profile.id === 'speedybee_f405_v4') {
-        const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.2, 0.52), metalPortMat);
-        usbc.position.set(profile.size.x / 2 - 0.28, profile.size.y / 2 + 0.08, -0.15);
-        group.add(usbc);
-      } else if (profile.id === 'speedybee_f405_wing_app') {
-        const sdSlot = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.14, 0.42), metalPortMat);
-        sdSlot.position.set(0.05, profile.size.y / 2 + 0.06, -0.95);
+      if (profile.id === 'speedybee_f405_wing_app') {
+        const sdSlot = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 0.42), metalPortMat);
+        sdSlot.position.set(0.05, topY + 0.04, -0.95);
         group.add(sdSlot);
       } else {
-        const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.44), metalPortMat);
-        usbc.position.set(-profile.size.x / 2 + 0.34, profile.size.y / 2 + 0.07, -0.1);
+        const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.44), metalPortMat);
+        usbc.position.set(-profile.size.x / 2 + 0.34, topY + 0.06, -0.1);
         group.add(usbc);
       }
 
@@ -537,11 +677,11 @@ export class DroneWorkbench3D {
         const mat = new THREE.MeshStandardMaterial({
           color: col,
           emissive: col,
-          emissiveIntensity: 0.04,
+          emissiveIntensity: 0.05,
         });
         this.statusLeds.set(key, mat);
-        const led = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.16), mat);
-        led.position.set(xOff, profile.size.y / 2 + 0.055, 0.42);
+        const led = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.16), mat);
+        led.position.set(xOff, topY + 0.02, 0.42);
         group.add(led);
       }
 
@@ -554,7 +694,7 @@ export class DroneWorkbench3D {
       );
       title.position.set(
         0,
-        profile.size.y / 2 + 0.045,
+        topY + 0.018,
         profile.id === 'speedybee_f405_wing_app' ? -1.42 : -0.78,
       );
       group.add(title);
@@ -721,7 +861,7 @@ export class DroneWorkbench3D {
     ctx.font = 'bold 40px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 256, 54);
+    ctx.fillText(text, 256, 54, 476);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     const plane = new THREE.Mesh(
@@ -741,7 +881,33 @@ export class DroneWorkbench3D {
 
   /* 3D — Authentic Flat Printed PCB Silkscreen Markings
      Draws crisp transparent-background silkscreen lettering laid flat directly on
-     the PCB surface beside each copper solder pad (never floating in mid-air). */
+     the PCB surface beside each flush copper solder pad (never floating or blocked). */
+  private addDecorativeFlatPad(
+    group: THREE.Group,
+    x: number,
+    pcbTopY: number,
+    z: number,
+    label: string,
+    labelZOffset: number,
+    labelColor = '#cbd5e1',
+    padW = 0.2,
+  ): void {
+    const padMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(padW, 0.01, 0.22),
+      new THREE.MeshStandardMaterial({
+        color: '#c9a646',
+        roughness: 0.28,
+        metalness: 0.82,
+      }),
+    );
+    padMesh.position.set(x, pcbTopY + 0.005, z);
+    group.add(padMesh);
+
+    const txt = this.createFlatSilkscreenPlane(label, labelColor, 0.42, 0.17);
+    txt.position.set(x, pcbTopY + 0.013, z + labelZOffset);
+    group.add(txt);
+  }
+
   private createSilkscreenTexture(text: string, fg: string): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -750,10 +916,10 @@ export class DroneWorkbench3D {
     ctx.clearRect(0, 0, 256, 96);
 
     ctx.fillStyle = fg;
-    ctx.font = 'bold 62px monospace';
+    ctx.font = 'bold 64px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 50);
+    ctx.fillText(text, 128, 50, 236);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 4;
@@ -764,8 +930,8 @@ export class DroneWorkbench3D {
   private createFlatSilkscreenPlane(
     text: string,
     fg: string,
-    width = 0.56,
-    height = 0.22,
+    width = 0.46,
+    height = 0.19,
   ): THREE.Mesh {
     const tex = this.createSilkscreenTexture(text, fg);
     const mat = new THREE.MeshBasicMaterial({
@@ -773,12 +939,12 @@ export class DroneWorkbench3D {
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
     plane.rotation.x = -Math.PI / 2;
-    plane.renderOrder = 10;
+    plane.renderOrder = 12;
     return plane;
   }
 
@@ -789,37 +955,42 @@ export class DroneWorkbench3D {
     if (pad.role === 'PWR_9V_OUT') return '#fdba74';
     if (pad.role === 'PWR_5V_OUT' || pad.role === 'PWR_5V_IN') return '#fde047';
     if (pad.role === 'I2C_SDA' || pad.role === 'I2C_SCL') return '#93c5fd';
-    return '#f8fafc';
+    return '#ffffff';
   }
 
   private getPadSilkscreenOffset(pad: PadDef, localPos: Vec3): Vec3 {
     if (pad.componentId === 'battery') {
-      return { x: 0, y: 0.04, z: 0.34 };
+      return { x: 0, y: 0.012, z: 0.32 };
     }
     if (pad.componentId.startsWith('motor')) {
       const sign = localPos.x >= 0 ? -1 : 1;
-      return { x: sign * 0.34, y: 0.03, z: 0 };
+      return { x: sign * 0.34, y: 0.014, z: 0 };
     }
     if (pad.componentId === 'elrs') {
-      return { x: 0.36, y: 0.03, z: 0 };
+      return { x: 0.34, y: 0.01, z: 0 };
     }
     if (pad.componentId === 'gps') {
-      return { x: 0, y: 0.03, z: -0.25 };
+      return { x: 0, y: 0.01, z: -0.24 };
     }
     if (pad.componentId === 'esc') {
-      if (localPos.z <= -1.2) return { x: 0, y: 0.03, z: 0.22 };
-      if (localPos.z >= 1.2 && Math.abs(localPos.x) < 1.2) return { x: 0, y: 0.03, z: -0.34 };
-      if (localPos.x <= -1.4) return { x: 0.35, y: 0.03, z: 0 };
-      if (localPos.x >= 1.4) return { x: -0.35, y: 0.03, z: 0 };
+      if (localPos.z <= -1.2) return { x: 0, y: 0.01, z: 0.24 };
+      if (localPos.z >= 1.2 && Math.abs(localPos.x) < 1.2) return { x: 0, y: 0.01, z: -0.34 };
+      if (localPos.x <= -1.4) return { x: 0.36, y: 0.01, z: 0 };
+      if (localPos.x >= 1.4) return { x: -0.36, y: 0.01, z: 0 };
     }
     if (pad.componentId === 'fc') {
-      if (localPos.z <= -1.35) return { x: 0, y: 0.03, z: 0.27 };
-      if (localPos.z >= 1.4) return { x: 0, y: 0.03, z: -0.26 };
-      if (localPos.z >= 0.4) return { x: 0, y: 0.03, z: -0.24 };
-      if (localPos.x <= -1.6) return { x: 0.38, y: 0.03, z: 0 };
-      if (localPos.x >= 1.6) return { x: -0.38, y: 0.03, z: 0 };
+      if (this.hardware.fcBoardId === 'speedybee_f405_v4') {
+        if (localPos.z <= -1.5) return { x: 0, y: 0.01, z: 0.24 };
+        if (localPos.z >= 1.7) return { x: 0, y: 0.01, z: -0.25 };
+        return { x: 0, y: 0.01, z: -0.24 };
+      }
+      if (localPos.z <= -1.35) return { x: 0, y: 0.01, z: 0.26 };
+      if (localPos.z >= 1.4) return { x: 0, y: 0.01, z: -0.26 };
+      if (localPos.z >= 0.4) return { x: 0, y: 0.01, z: -0.24 };
+      if (localPos.x <= -1.6) return { x: 0.36, y: 0.01, z: 0 };
+      if (localPos.x >= 1.6) return { x: -0.36, y: 0.01, z: 0 };
     }
-    return { x: 0, y: 0.03, z: -0.25 };
+    return { x: 0, y: 0.01, z: -0.24 };
   }
 
   private createPadVisual(pad: PadDef): PadVisual {
@@ -832,12 +1003,12 @@ export class DroneWorkbench3D {
         pad.role === 'BAT_POS' || pad.role === 'VBAT_IN' || pad.role === 'VBAT_OUT'
           ? '#f59e0b'
           : pad.role === 'PWR_9V_OUT'
-            ? '#f97316'
+            ? '#fb923c'
             : pad.role === 'GND' || pad.role === 'BAT_NEG'
-              ? '#94a3b8'
+              ? '#cbd5e1'
               : '#eab308',
-      roughness: 0.22,
-      metalness: 0.88,
+      roughness: 0.24,
+      metalness: 0.85,
       emissive: '#000000',
       emissiveIntensity: 0,
     });
@@ -847,29 +1018,44 @@ export class DroneWorkbench3D {
       pad.role === 'BAT_NEG' ||
       pad.id === 'esc:bat_pos' ||
       pad.id === 'esc:bat_neg';
-    const padRadius = isHeavyPower ? 0.22 : 0.14;
-    const metalMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(padRadius, padRadius, 0.06, 16),
-      metalMat,
-    );
+    const isEscEdgeMotor = pad.componentId === 'esc' && pad.role === 'MOTOR_PHASE_ESC';
+
+    // Wafer-thin flush ENIG gold copper pads (0.012 tall) so pads NEVER block PCB silkscreen markings!
+    let padGeo: THREE.BufferGeometry;
+    if (isHeavyPower) {
+      padGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.014, 18);
+    } else if (isEscEdgeMotor) {
+      padGeo = new THREE.BoxGeometry(0.28, 0.012, 0.22);
+    } else if (pad.componentId.startsWith('motor')) {
+      padGeo = new THREE.BoxGeometry(0.22, 0.014, 0.18);
+    } else {
+      padGeo = new THREE.BoxGeometry(0.2, 0.012, 0.22);
+    }
+    const metalMesh = new THREE.Mesh(padGeo, metalMat);
     group.add(metalMesh);
 
+    const ringRadius = isHeavyPower ? 0.25 : 0.14;
     const ringMat = new THREE.MeshBasicMaterial({
       color: '#217346',
       side: THREE.DoubleSide,
       transparent: true,
+      depthWrite: false,
       opacity: 0,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(padRadius + 0.04, padRadius + 0.13, 20),
+      new THREE.RingGeometry(ringRadius + 0.02, ringRadius + 0.09, 20),
       ringMat,
     );
     ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.y = 0.04;
+    ringMesh.position.y = 0.011;
     group.add(ringMesh);
 
+    // Invisible tap target stays comfortably sized for mobile fingers while copper pad sits flush
     const hitMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 8, 8),
+      new THREE.SphereGeometry(isHeavyPower ? 0.34 : 0.24, 8, 8),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     hitMesh.userData = { padId: pad.id };
@@ -879,8 +1065,8 @@ export class DroneWorkbench3D {
     const labelMesh = this.createFlatSilkscreenPlane(
       label,
       this.getPadSilkscreenColor(pad),
-      isHeavyPower ? 0.68 : 0.56,
-      0.22,
+      isHeavyPower ? 0.62 : 0.44,
+      isHeavyPower ? 0.21 : 0.18,
     );
     const off = this.getPadSilkscreenOffset(pad, pos);
     labelMesh.position.set(off.x, off.y, off.z);
