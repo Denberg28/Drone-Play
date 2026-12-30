@@ -1,0 +1,161 @@
+import { LEVELS, SHOP_ITEMS } from './levels';
+
+/* Game — Offline local persistence and progression rules
+   All player progress (coins, stars, unlocked levels, equipped cosmetics) is stored
+   100% locally in localStorage under STORAGE_KEY. Zero cloud/network dependency. */
+
+export const STORAGE_KEY = 'drone_play_progress_v1';
+
+export interface PlayerProgress {
+  version: 1;
+  coins: number;
+  xp: number;
+  completedLevels: Record<string, { stars: 1 | 2 | 3; bestCoins: number }>;
+  ownedShopIds: string[];
+  equippedMatId: string;
+  equippedMotorId: string;
+}
+
+export interface TechnicianRank {
+  title: string;
+  minXp: number;
+  nextXp: number | null;
+}
+
+export const TECHNICIAN_RANKS: TechnicianRank[] = [
+  { title: 'Bench Apprentice', minXp: 0, nextXp: 150 },
+  { title: 'Solder Tech', minXp: 150, nextXp: 400 },
+  { title: 'FPV Builder', minXp: 400, nextXp: 750 },
+  { title: 'Flight Systems Tech', minXp: 750, nextXp: 1200 },
+  { title: 'Master Drone Engineer', minXp: 1200, nextXp: null },
+];
+
+export function createDefaultProgress(): PlayerProgress {
+  return {
+    version: 1,
+    coins: 0,
+    xp: 0,
+    completedLevels: {},
+    ownedShopIds: ['mat_slate', 'motor_gunmetal'],
+    equippedMatId: 'mat_slate',
+    equippedMotorId: 'motor_gunmetal',
+  };
+}
+
+export function getTechnicianRank(xp: number): TechnicianRank {
+  let rank = TECHNICIAN_RANKS[0];
+  for (const r of TECHNICIAN_RANKS) {
+    if (xp >= r.minXp) rank = r;
+  }
+  return rank;
+}
+
+export function isLevelUnlocked(progress: PlayerProgress, levelId: string): boolean {
+  const level = LEVELS.find((l) => l.id === levelId);
+  if (!level) return false;
+  if (level.number === 1 || level.isSandbox) return true;
+  const prevLevel = LEVELS.find((l) => l.number === level.number - 1);
+  if (!prevLevel) return true;
+  return Boolean(progress.completedLevels[prevLevel.id]);
+}
+
+export function recordLevelCompletion(
+  progress: PlayerProgress,
+  levelId: string,
+  stars: 1 | 2 | 3,
+  coinsEarned: number,
+): { next: PlayerProgress; coinsDelta: number; xpDelta: number; firstClear: boolean } {
+  const existing = progress.completedLevels[levelId];
+  const firstClear = !existing;
+  const prevCoins = existing?.bestCoins ?? 0;
+  const coinsDelta = Math.max(0, coinsEarned - prevCoins);
+  const bestStars = existing ? (Math.max(existing.stars, stars) as 1 | 2 | 3) : stars;
+  const xpDelta = firstClear
+    ? 100 + stars * 40
+    : bestStars > (existing?.stars ?? 0)
+      ? (bestStars - (existing?.stars ?? 0)) * 40
+      : 0;
+
+  const next: PlayerProgress = {
+    ...progress,
+    coins: progress.coins + coinsDelta,
+    xp: progress.xp + xpDelta,
+    completedLevels: {
+      ...progress.completedLevels,
+      [levelId]: {
+        stars: bestStars,
+        bestCoins: Math.max(prevCoins, coinsEarned),
+      },
+    },
+  };
+
+  return { next, coinsDelta, xpDelta, firstClear };
+}
+
+export function purchaseOrEquipShopItem(
+  progress: PlayerProgress,
+  itemId: string,
+): { ok: boolean; next: PlayerProgress; message: string } {
+  const item = SHOP_ITEMS.find((i) => i.id === itemId);
+  if (!item) {
+    return { ok: false, next: progress, message: 'Unknown bench item.' };
+  }
+
+  const alreadyOwned = progress.ownedShopIds.includes(item.id);
+  if (!alreadyOwned && progress.coins < item.cost) {
+    return {
+      ok: false,
+      next: progress,
+      message: `Need ${item.cost - progress.coins} more coins to unlock ${item.name}.`,
+    };
+  }
+
+  const ownedShopIds = alreadyOwned
+    ? progress.ownedShopIds
+    : [...progress.ownedShopIds, item.id];
+
+  const next: PlayerProgress = {
+    ...progress,
+    coins: alreadyOwned ? progress.coins : progress.coins - item.cost,
+    ownedShopIds,
+    equippedMatId: item.category === 'mat' ? item.id : progress.equippedMatId,
+    equippedMotorId: item.category === 'motors' ? item.id : progress.equippedMotorId,
+  };
+
+  return {
+    ok: true,
+    next,
+    message: alreadyOwned ? `Equipped ${item.name}.` : `Unlocked & equipped ${item.name}!`,
+  };
+}
+
+export function loadProgress(): PlayerProgress {
+  try {
+    if (typeof localStorage === 'undefined') return createDefaultProgress();
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createDefaultProgress();
+    const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
+    if (parsed.version !== 1 || typeof parsed.coins !== 'number') {
+      return createDefaultProgress();
+    }
+    return {
+      ...createDefaultProgress(),
+      ...parsed,
+      ownedShopIds: Array.isArray(parsed.ownedShopIds)
+        ? Array.from(new Set(['mat_slate', 'motor_gunmetal', ...parsed.ownedShopIds]))
+        : ['mat_slate', 'motor_gunmetal'],
+      completedLevels: parsed.completedLevels ?? {},
+    };
+  } catch {
+    return createDefaultProgress();
+  }
+}
+
+export function saveProgress(progress: PlayerProgress): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    // Ignore storage quota exceptions gracefully in restricted browsers
+  }
+}
