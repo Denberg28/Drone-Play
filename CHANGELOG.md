@@ -2,6 +2,22 @@
 
 All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
 
+## [0.5.0-mvp] - 2026-12-30 (Test Candidate)
+
+### Fixed & Added — Full Pad Audit (Zero Dead Pads), RC Transmitter Exercises, CW/CCW Indicators & Master Build Reference
+- **100% Interactive PCB Pad Audit (Zero Decorative Dead Pads):**
+  - Converted every remaining pad on the **SpeedyBee F405 V4** (all 53 pads: corner RGB LEDs `D1–D4`, bottom-inner `5V`/`G`/`LED`/`BAT`/`BZ+`/`BZ-`, top-inner `R3`/`T3`/`G`/`M5–M8`/`TEL`/`SBUS`, top-outer `CC`/`R5`/`3V3`, bottom-outer `R1`/`SBUS`, rear `T`/`C`) and **BLS 55A ESC** (`T` Telemetry, `C` Current Sensor) into real interactive solder pads with non-overlapping dense-row tap targets.
+  - Bridged all FC `5V`/`4V5` pads onto the shared 5V BEC rail, all FC `G`/`GND` pads onto the common ground plane, `BAT` onto VBAT, `T`/`TEL`/`R5` onto ESC Telemetry (UART5 RX), and both `SBUS` pads — so powering a 9g Servo (or Camera/ELRS/GPS) from ANY `5V` + ANY `G` pad works cleanly!
+  - Added pad-specific electrical validation & Probe datasheets: Servo PWM works on dedicated `S9` and remappable `M5–M8`, while wiring Servo PWM to `D1–D4`, `LED`, `T`, `C`, `CC`, `BZ+`, `BZ-`, or `SBUS` explains why that pad cannot drive a 50Hz servo; bridging `5V` to `3V3` or wiring a 5V part to `BAT` triggers critical `OVERVOLTAGE`; swapping ESC `T`/`C` or wiring ELRS to `SBUS` flags clear warnings.
+- **Interactive 2.4GHz RC Radio Transmitter & 2 New Transmitter Exercises:**
+  - Added an in-HUD **RC Transmitter (ELRS 2.4G)** panel with **BIND TX ↔ RX** (live `LQ 100% · -42 dBm` telemetry), **ARM** safety switch, live **Throttle (`0–100%`)** scaling 3D rotor RPM and amp draw, **VTX SmartAudio** band/power cycling (`R1 25mW → R4 200mW → R8 800mW`), and **AUX2** servo pan control.
+  - Added **Lvl 7 (`lvl-tx-bind` — Intermediate): RC Transmitter Bind & Throttle Test** and **Lvl 10 (`lvl-tx-control` — Advanced): Dual Transmitter Control (RC + VTX SmartAudio & Servo AUX)** (14 structured exercises total).
+- **3D & HUD Motor Rotation Indicators (`CW ↻` / `CCW ↺`):**
+  - Added crisp 3D curved directional arrow rings + `M1 RR · CW ↻`, `M2 FR · CCW ↺`, `M3 RL · CCW ↺`, `M4 FL · CW ↻` badges on every motor (turning green when spinning live and red on phase/signal faults), paired with a live HUD Motor Rotation grid.
+- **Unlockable Full Connection Reference Sample (`ref-full-build`) & Master Pinout Sheet:**
+  - Unlocks automatically once all **14 structured exercises** are completed (`areAllExercisesCompleted`).
+  - Loads a complete, zero-fault, pre-wired 3D build of all 12 components (including ESC `T`/`C`, 4× motors, ELRS, M10 GPS+I2C, Analog Camera, 5.8GHz VTX+SmartAudio, and 9g Servo) PLUS a dynamic Excel-style **Master Pinout Chart** modal (`#modal-reference`) that adapts to the selected FC & GPS board for real-life building.
+
 ## [0.4.0-mvp] - 2026-12-30 (Test Candidate)
 
 ### Added — Analog FPV Camera, 5.8GHz VTX, 9g PWM Servo, Tiered Exercises & Expanded Store

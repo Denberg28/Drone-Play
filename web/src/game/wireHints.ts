@@ -23,10 +23,20 @@ interface TargetPair {
 
 const ALL_POWER_LVLS = ['lvl-1-power', 'lvl-6-master', 'lvl-11-pro-rig', 'sandbox'];
 const ALL_MOTOR_LVLS = ['lvl-2-motors', 'lvl-6-master', 'lvl-11-pro-rig', 'sandbox'];
-const ALL_ELRS_LVLS = ['lvl-3-elrs', 'lvl-5-rescue', 'lvl-9-long-range', 'lvl-6-master', 'lvl-11-pro-rig', 'lvl-12-cert', 'sandbox'];
+const ALL_ELRS_LVLS = [
+  'lvl-3-elrs',
+  'lvl-tx-bind',
+  'lvl-5-rescue',
+  'lvl-tx-control',
+  'lvl-9-long-range',
+  'lvl-6-master',
+  'lvl-11-pro-rig',
+  'lvl-12-cert',
+  'sandbox',
+];
 const ALL_GPS_LVLS = ['lvl-4-gps', 'lvl-5-rescue', 'lvl-9-long-range', 'lvl-6-master', 'lvl-11-pro-rig', 'lvl-12-cert', 'sandbox'];
-const ALL_FPV_LVLS = ['lvl-5-fpv', 'lvl-8-fpv-rescue', 'lvl-9-long-range', 'lvl-11-pro-rig', 'lvl-12-cert', 'sandbox'];
-const ALL_SERVO_LVLS = ['lvl-6-servo', 'lvl-8-fpv-rescue', 'lvl-9-long-range', 'lvl-11-pro-rig', 'lvl-12-cert', 'sandbox'];
+const ALL_FPV_LVLS = ['lvl-5-fpv', 'lvl-8-fpv-rescue', 'lvl-tx-control', 'lvl-9-long-range', 'lvl-11-pro-rig', 'lvl-12-cert', 'sandbox'];
+const ALL_SERVO_LVLS = ['lvl-6-servo', 'lvl-8-fpv-rescue', 'lvl-tx-control', 'lvl-9-long-range', 'lvl-11-pro-rig', 'lvl-12-cert', 'sandbox'];
 
 const ORDERED_GUIDE_PAIRS: TargetPair[] = [
   { a: 'battery:pos', b: 'esc:bat_pos', reason: 'Solder LIPO+ (Red) to ESC BAT+', levelIds: ALL_POWER_LVLS },
@@ -72,9 +82,9 @@ const ORDERED_GUIDE_PAIRS: TargetPair[] = [
   { a: 'fc:vtx', b: 'vtx:vid', reason: 'Route FC VTX OSD output (Yellow) to VTX VID input', levelIds: ALL_FPV_LVLS },
   { a: 'fc:tx_vtx', b: 'vtx:sa', reason: 'Wire VTX SmartAudio SA (Green) to FC TX pad (T1)', levelIds: ALL_FPV_LVLS },
   // 9g PWM Micro Servo
-  { a: 'fc:5v_cam', b: 'servo:5v', reason: 'Power 9g Servo from regulated 5V pad (never 9V/VBAT!)', levelIds: ALL_SERVO_LVLS },
-  { a: 'fc:gnd_cam', b: 'servo:gnd', reason: 'Connect FC G to Servo GND', levelIds: ALL_SERVO_LVLS },
-  { a: 'fc:s9', b: 'servo:pwm', reason: 'Connect Servo PWM lead (Orange) to FC S9 output', levelIds: ALL_SERVO_LVLS },
+  { a: 'fc:5v_cam', b: 'servo:5v', reason: 'Power 9g Servo from any FC 5V/4V5 pad (never 9V/VBAT!)', levelIds: ALL_SERVO_LVLS },
+  { a: 'fc:gnd_cam', b: 'servo:gnd', reason: 'Connect any FC G pad to Servo GND', levelIds: ALL_SERVO_LVLS },
+  { a: 'fc:s9', b: 'servo:pwm', reason: 'Connect Servo PWM lead (Orange) to FC S9 (or M5–M8)', levelIds: ALL_SERVO_LVLS },
 ];
 
 function hasWire(wires: Wire[], a: string, b: string): boolean {
@@ -116,6 +126,20 @@ export function getNextWireHint(
     return {
       padIds: [],
       message: 'All wires look clean! Tap Continuity (Multimeter) before powering on for a 3-star safety rating.',
+    };
+  }
+
+  if (levelId === 'lvl-tx-bind') {
+    return {
+      padIds: [],
+      message: 'Power ON, tap BIND TX ↔ RX in the Radio Transmitter panel, toggle ARM, and slide Throttle >15%!',
+    };
+  }
+
+  if (levelId === 'lvl-tx-control') {
+    return {
+      padIds: [],
+      message: 'Power ON, tap BIND TX ↔ RX, cycle VTX SmartAudio Power, and slide the AUX2 Servo knob!',
     };
   }
 

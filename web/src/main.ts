@@ -3,6 +3,7 @@ import { benchAudio } from './audio/benchAudio';
 import { androidBridge } from './bridge/androidBridge';
 import {
   DIFFICULTY_META,
+  FULL_BUILD_PINOUT_ROWS,
   getLevelById,
   LEVELS,
   SHOP_CATEGORY_LABELS,
@@ -13,6 +14,8 @@ import {
   type ShopCategory,
 } from './game/levels';
 import {
+  areAllExercisesCompleted,
+  getCompletedExerciseCount,
   getTechnicianRank,
   isLevelUnlocked,
   loadProgress,
@@ -27,6 +30,7 @@ import {
   FC_BOARD_LIST,
   FC_BOARD_PROFILES,
   getEffectivePadLabel,
+  getPadFunctionNote,
   GPS_MODULE_LIST,
   GPS_MODULE_PROFILES,
   PAD_BY_ID,
@@ -37,6 +41,7 @@ import type {
   FcBoardId,
   GpsModuleId,
   HardwareSelection,
+  RadioTxState,
   SimulationReport,
   Vec3,
   Wire,
@@ -50,9 +55,10 @@ import {
 
 /* App — Main interactive workbench controller
    Owns active level session, Tap-to-Route waypoints, real FC/GPS board selection,
-   9g PWM servo controls, tiered exercises, 18-item shop, and offline progression. */
+   RC Radio Transmitter controls, CW/CCW indicators, 9g servo, Master Reference, and shop. */
 
 const WIRE_COLORS: WireColor[] = ['red', 'black', 'yellow', 'green', 'blue', 'white', 'orange'];
+const VTX_SA_PRESETS = ['R1 · 25mW', 'R4 · 200mW', 'R8 · 800mW'];
 
 class DronePlayApp {
   private workbench: DroneWorkbench3D;
@@ -70,10 +76,20 @@ class DronePlayApp {
 
   private powered = false;
   private smokeStopperEnabled = true;
+  private txState: RadioTxState = {
+    bound: false,
+    armed: false,
+    throttlePct: 0,
+    vtxPresetLabel: VTX_SA_PRESETS[0],
+  };
+  private txVtxPresetIdx = 0;
   private telemetry: LevelSessionTelemetry = {
     continuityChecked: false,
     hadMagicSmoke: false,
     smokeStopperProtected: false,
+    txThrottleTested: false,
+    txVtxChanged: false,
+    txServoMoved: false,
   };
   private levelCompletedShown = false;
   private panelCollapsed = false;
@@ -96,6 +112,19 @@ class DronePlayApp {
   private elTeleVolts = document.getElementById('tele-volts')!;
   private elTeleAmps = document.getElementById('tele-amps')!;
   private elTeleState = document.getElementById('tele-state')!;
+  private elMotorDirBar = document.getElementById('motor-dir-bar')!;
+  private elTxBar = document.getElementById('tx-control-bar')!;
+  private elTxLinkBadge = document.getElementById('tx-link-badge')!;
+  private btnTxBind = document.getElementById('btn-tx-bind') as HTMLButtonElement;
+  private btnTxArm = document.getElementById('btn-tx-arm') as HTMLButtonElement;
+  private btnTxVtx = document.getElementById('btn-tx-vtx') as HTMLButtonElement;
+  private elTxThrottleRow = document.getElementById('tx-throttle-row')!;
+  private elTxThrottleSlider = document.getElementById('tx-throttle-slider') as HTMLInputElement;
+  private elTxThrottleVal = document.getElementById('tx-throttle-val')!;
+  private elTxAuxRow = document.getElementById('tx-aux-row')!;
+  private elTxAuxSlider = document.getElementById('tx-aux-slider') as HTMLInputElement;
+  private elTxAuxVal = document.getElementById('tx-aux-val')!;
+  private elRefSheetBar = document.getElementById('ref-sheet-bar')!;
   private elServoBar = document.getElementById('servo-control-bar')!;
   private btnServoSweep = document.getElementById('btn-servo-sweep') as HTMLButtonElement;
   private elServoSlider = document.getElementById('servo-angle-slider') as HTMLInputElement;
@@ -119,6 +148,7 @@ class DronePlayApp {
   private modalBackdrop = document.getElementById('modal-backdrop')!;
   private modalBoards = document.getElementById('modal-boards')!;
   private modalLevels = document.getElementById('modal-levels')!;
+  private modalReference = document.getElementById('modal-reference')!;
   private modalShop = document.getElementById('modal-shop')!;
   private modalComplete = document.getElementById('modal-complete')!;
 
@@ -196,6 +226,7 @@ class DronePlayApp {
     document.getElementById('btn-levels')!.addEventListener('click', () => this.openLevelsModal());
     document.getElementById('btn-boards')!.addEventListener('click', () => this.openBoardsModal());
     document.getElementById('btn-shop')!.addEventListener('click', () => this.openShopModal());
+    document.getElementById('btn-open-ref-sheet')!.addEventListener('click', () => this.openReferenceSheetModal());
 
     document.getElementById('btn-view-spread')!.addEventListener('click', () => this.setLayout('spread'));
     document.getElementById('btn-view-stack')!.addEventListener('click', () => this.setLayout('stack'));
@@ -241,6 +272,13 @@ class DronePlayApp {
 
     document.getElementById('btn-hint')!.addEventListener('click', () => this.triggerGuideHint());
 
+    // RC Radio Transmitter Controls
+    this.btnTxBind.addEventListener('click', () => this.handleTxBindToggle());
+    this.btnTxArm.addEventListener('click', () => this.handleTxArmToggle());
+    this.btnTxVtx.addEventListener('click', () => this.handleTxVtxCycle());
+    this.elTxThrottleSlider.addEventListener('input', () => this.handleTxThrottleInput());
+    this.elTxAuxSlider.addEventListener('input', () => this.handleTxAuxInput());
+
     this.btnServoSweep.addEventListener('click', () => {
       this.servoSweepEnabled = !this.servoSweepEnabled;
       this.btnServoSweep.textContent = `Auto-Sweep: ${this.servoSweepEnabled ? 'ON' : 'OFF'}`;
@@ -272,7 +310,11 @@ class DronePlayApp {
     document.getElementById('btn-complete-next')!.addEventListener('click', () => {
       this.closeModals();
       const next = LEVELS.find((l) => l.number === this.activeLevel.number + 1);
-      if (next) this.loadLevel(next.id);
+      if (next) {
+        this.loadLevel(next.id);
+      } else if (areAllExercisesCompleted(this.progress)) {
+        this.loadLevel('ref-full-build');
+      }
     });
   }
 
@@ -316,17 +358,34 @@ class DronePlayApp {
 
   private loadLevel(levelId: string): void {
     this.activeLevel = getLevelById(levelId);
-    this.wires = this.activeLevel.starterWires.map((w) => ({ ...w }));
+    this.wires = this.activeLevel.starterWires.map((w) => ({
+      ...w,
+      waypoints: w.waypoints ? w.waypoints.map((p) => ({ ...p })) : undefined,
+    }));
     this.undoStack = [];
     this.powered = false;
     this.activeFromPadId = null;
     this.activeWaypoints = [];
     this.selectedWireId = null;
     this.levelCompletedShown = false;
+    this.txVtxPresetIdx = 0;
+    this.txState = {
+      bound: false,
+      armed: false,
+      throttlePct: 0,
+      vtxPresetLabel: VTX_SA_PRESETS[0],
+    };
+    this.elTxThrottleSlider.value = '0';
+    this.elTxThrottleVal.textContent = '0%';
+    this.elTxAuxSlider.value = '0';
+    this.elTxAuxVal.textContent = '0°';
     this.telemetry = {
       continuityChecked: false,
       hadMagicSmoke: false,
       smokeStopperProtected: false,
+      txThrottleTested: false,
+      txVtxChanged: false,
+      txServoMoved: false,
     };
 
     this.elContinuityBanner.classList.add('hidden');
@@ -337,6 +396,7 @@ class DronePlayApp {
     this.workbench.setActiveRoute(null, [], this.selectedColor);
     this.workbench.setHintPads([]);
     this.workbench.setSelectedWire(null);
+    this.workbench.setRadioThrottleSpeed(0, false);
     this.syncRouteOverlay();
 
     this.recomputeAndRender();
@@ -411,7 +471,8 @@ class DronePlayApp {
     if (this.toolMode === 'probe') {
       benchAudio.playPadSelect();
       androidBridge.hapticTick();
-      this.elProbeBanner.textContent = `PROBE · ${pad.componentId.toUpperCase()} ${label} | Role: ${pad.role} | Max Safe: ${pad.maxVoltage}V`;
+      const note = getPadFunctionNote(padId, this.getHardwareSelection());
+      this.elProbeBanner.innerHTML = `<strong>PROBE · ${pad.componentId.toUpperCase()} ${label}</strong> (${pad.role} · max ${pad.maxVoltage}V)<br/>${note}`;
       this.elProbeBanner.classList.remove('hidden');
       this.setPanelCollapsed(false);
       return;
@@ -612,6 +673,7 @@ class DronePlayApp {
       powered: this.powered,
       smokeStopperEnabled: this.smokeStopperEnabled,
       hardware: this.getHardwareSelection(),
+      txState: this.txState,
     });
     if (!this.powered) {
       benchAudio.playMotorBeaconChirp();
@@ -621,12 +683,150 @@ class DronePlayApp {
     this.playMotorDiagnosticAudio(report);
   }
 
-  private togglePower(): void {
-    this.powered = !this.powered;
+  private handleTxBindToggle(): void {
     const report = simulateCircuit(this.wires, {
       powered: this.powered,
       smokeStopperEnabled: this.smokeStopperEnabled,
       hardware: this.getHardwareSelection(),
+      txState: this.txState,
+    });
+    if (!this.powered || !report.subsystems.elrsLinked || report.faults.length > 0) {
+      benchAudio.playContinuityShortBeep();
+      androidBridge.hapticFault();
+      this.showToast('Power ON with clean ELRS RX wiring (4V5, G, crossed TX↔RX) first!');
+      return;
+    }
+    this.txState.bound = !this.txState.bound;
+    if (!this.txState.bound) {
+      this.txState.armed = false;
+      this.txState.throttlePct = 0;
+      this.elTxThrottleSlider.value = '0';
+      this.elTxThrottleVal.textContent = '0%';
+      this.workbench.setRadioThrottleSpeed(0, false);
+      benchAudio.playWireCut();
+      this.showToast('Radio Transmitter unbound — failsafe disarmed.');
+    } else {
+      benchAudio.playContinuityPass();
+      androidBridge.hapticSuccess();
+      this.showToast('ELRS 2.4GHz BOUND! CRSF Telemetry Locked (LQ 100%, -42 dBm).');
+    }
+    this.recomputeAndRender();
+  }
+
+  private handleTxArmToggle(): void {
+    const report = simulateCircuit(this.wires, {
+      powered: this.powered,
+      smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: this.getHardwareSelection(),
+      txState: this.txState,
+    });
+    if (!report.subsystems.txBound || report.faults.length > 0) {
+      benchAudio.playPadSelect();
+      this.showToast('Bind 2.4GHz Radio Transmitter cleanly before ARMing!');
+      return;
+    }
+    this.txState.armed = !this.txState.armed;
+    if (!this.txState.armed) {
+      this.txState.throttlePct = 0;
+      this.elTxThrottleSlider.value = '0';
+      this.elTxThrottleVal.textContent = '0%';
+      this.workbench.setRadioThrottleSpeed(0, false);
+      benchAudio.playWireCut();
+      this.showToast('AUX1 DISARMED — motors safe.');
+    } else {
+      this.workbench.setRadioThrottleSpeed(this.txState.throttlePct, true);
+      benchAudio.playMotorBeaconChirp();
+      androidBridge.hapticSuccess();
+      this.showToast('AUX1 ARMED! Raise Throttle slider to test CW/CCW rotor response.');
+    }
+    this.recomputeAndRender();
+  }
+
+  private handleTxThrottleInput(): void {
+    const val = Number(this.elTxThrottleSlider.value);
+    if (!this.txState.bound || !this.txState.armed) {
+      this.elTxThrottleSlider.value = '0';
+      this.elTxThrottleVal.textContent = '0%';
+      this.showToast('Bind & ARM the Radio Transmitter first to command Throttle!');
+      return;
+    }
+    this.txState.throttlePct = val;
+    this.elTxThrottleVal.textContent = `${val}%`;
+    if (val >= 15) {
+      this.telemetry.txThrottleTested = true;
+    }
+    this.workbench.setRadioThrottleSpeed(val, true);
+    this.recomputeAndRender();
+  }
+
+  private handleTxVtxCycle(): void {
+    const report = simulateCircuit(this.wires, {
+      powered: this.powered,
+      smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: this.getHardwareSelection(),
+      txState: this.txState,
+    });
+    if (!report.subsystems.txBound) {
+      this.showToast('Bind Radio Transmitter first to send SmartAudio commands!');
+      return;
+    }
+    if (!report.subsystems.vtxSmartAudioLinked) {
+      benchAudio.playContinuityShortBeep();
+      this.showToast('VTX SmartAudio not linked! Wire VTX SA → FC T1 (TX pad).');
+      return;
+    }
+    this.txVtxPresetIdx = (this.txVtxPresetIdx + 1) % VTX_SA_PRESETS.length;
+    this.txState.vtxPresetLabel = VTX_SA_PRESETS[this.txVtxPresetIdx];
+    this.telemetry.txVtxChanged = true;
+    benchAudio.playSolderSnap();
+    androidBridge.hapticSuccess();
+    this.showToast(`SmartAudio TX Sent: 5.8GHz VTX switched to ${this.txState.vtxPresetLabel}!`);
+    this.recomputeAndRender();
+  }
+
+  private handleTxAuxInput(): void {
+    const deg = Number(this.elTxAuxSlider.value);
+    const report = simulateCircuit(this.wires, {
+      powered: this.powered,
+      smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: this.getHardwareSelection(),
+      txState: this.txState,
+    });
+    if (!report.subsystems.txBound || !report.subsystems.servoActive) {
+      this.elTxAuxSlider.value = '0';
+      this.elTxAuxVal.textContent = '0°';
+      this.showToast('Bind Radio TX and wire 9g Servo (5V/G/S9) to drive AUX2!');
+      return;
+    }
+    this.servoSweepEnabled = false;
+    this.servoAngleDeg = deg;
+    this.elServoSlider.value = String(deg);
+    this.btnServoSweep.textContent = 'Auto-Sweep: OFF';
+    this.btnServoSweep.classList.remove('active-toggle');
+    this.elServoDegVal.textContent = `${deg}°`;
+    this.elTxAuxVal.textContent = `${deg}°`;
+    this.workbench.setServoControl(false, deg);
+    if (Math.abs(deg) >= 15) {
+      this.telemetry.txServoMoved = true;
+    }
+    this.recomputeAndRender();
+  }
+
+  private togglePower(): void {
+    this.powered = !this.powered;
+    if (!this.powered) {
+      this.txState.bound = false;
+      this.txState.armed = false;
+      this.txState.throttlePct = 0;
+      this.elTxThrottleSlider.value = '0';
+      this.elTxThrottleVal.textContent = '0%';
+      this.workbench.setRadioThrottleSpeed(0, false);
+    }
+    const report = simulateCircuit(this.wires, {
+      powered: this.powered,
+      smokeStopperEnabled: this.smokeStopperEnabled,
+      hardware: this.getHardwareSelection(),
+      txState: this.txState,
     });
 
     if (this.powered) {
@@ -648,6 +848,7 @@ class DronePlayApp {
       powered: this.powered,
       smokeStopperEnabled: this.smokeStopperEnabled,
       hardware: hw,
+      txState: this.txState,
     });
     const hint = getNextWireHint(
       this.activeLevel.id,
@@ -668,6 +869,7 @@ class DronePlayApp {
       powered: this.powered,
       smokeStopperEnabled: this.smokeStopperEnabled,
       hardware: this.getHardwareSelection(),
+      txState: this.txState,
     });
 
     this.workbench.syncCircuitState(this.wires, report);
@@ -681,7 +883,9 @@ class DronePlayApp {
 
     this.elLevelLabel.textContent = this.activeLevel.isSandbox
       ? 'Sandbox'
-      : `Lvl ${this.activeLevel.number} · ${this.activeLevel.title}`;
+      : this.activeLevel.isReference
+        ? 'Master Reference'
+        : `Lvl ${this.activeLevel.number} · ${this.activeLevel.title}`;
     this.elProgressChip.textContent = `${doneCount}/${evalRes.objectives.length}`;
     this.elCoins.textContent = String(this.progress.coins);
     this.elRank.textContent = rank.title;
@@ -693,7 +897,42 @@ class DronePlayApp {
     this.elTeleVolts.textContent = `${report.batteryVoltage.toFixed(1)}V`;
     this.elTeleAmps.textContent = `${report.estimatedCurrentAmps.toFixed(2)}A`;
 
+    // Motor Rotation Direction HUD Strip (CW / CCW)
+    const hasMotors = this.activeLevel.visibleComponents.includes('motor1');
+    this.elMotorDirBar.classList.toggle('hidden', !hasMotors);
+    if (hasMotors) {
+      for (const ms of report.subsystems.motors) {
+        const cell = document.getElementById(`mdir-${ms.motorIndex}`);
+        if (!cell) continue;
+        const baseDirClass = ms.expectedDirection === 'CW' ? 'dir-cw' : 'dir-ccw';
+        cell.className = `mdir-cell ${baseDirClass}${ms.faulted ? ' faulted' : ms.spinning ? ' spinning' : ''}`;
+      }
+    }
+
+    // RC Radio Transmitter Panel (visible whenever ELRS is on the bench)
+    const hasElrs = this.activeLevel.visibleComponents.includes('elrs');
+    const hasVtx = this.activeLevel.visibleComponents.includes('vtx');
     const hasServo = this.activeLevel.visibleComponents.includes('servo');
+    this.elTxBar.classList.toggle('hidden', !hasElrs);
+    if (hasElrs) {
+      const bound = report.subsystems.txBound;
+      const armed = report.subsystems.txArmed;
+      this.elTxLinkBadge.textContent = bound ? 'BOUND · LQ 100% · -42dBm' : 'UNBOUND';
+      this.elTxLinkBadge.classList.toggle('bound', bound);
+      this.btnTxBind.textContent = bound ? 'UNBIND TX' : 'BIND TX ↔ RX';
+      this.btnTxBind.classList.toggle('active-toggle', bound);
+      this.btnTxArm.textContent = armed ? 'ARM: ON' : 'ARM: OFF';
+      this.btnTxArm.classList.toggle('active-toggle', armed);
+      this.btnTxVtx.classList.toggle('hidden', !hasVtx);
+      this.btnTxVtx.textContent = `VTX: ${this.txState.vtxPresetLabel}`;
+      this.btnTxVtx.classList.toggle('active-toggle', report.subsystems.vtxSmartAudioLinked && bound);
+      this.elTxThrottleRow.classList.toggle('hidden', !hasMotors);
+      this.elTxAuxRow.classList.toggle('hidden', !hasServo);
+    }
+
+    // Master Reference Pinout Sheet Shortcut
+    this.elRefSheetBar.classList.toggle('hidden', !this.activeLevel.isReference);
+
     this.elServoBar.classList.toggle('hidden', !hasServo);
 
     let stateText = 'SAFE OFF';
@@ -764,6 +1003,7 @@ class DronePlayApp {
     if (
       evalRes.completed &&
       !this.activeLevel.isSandbox &&
+      !this.activeLevel.isReference &&
       !this.levelCompletedShown &&
       evalRes.stars > 0
     ) {
@@ -884,17 +1124,55 @@ class DronePlayApp {
     this.recomputeAndRender();
   }
 
+  private openReferenceSheetModal(): void {
+    this.closeModals();
+    const hw = this.getHardwareSelection();
+    const fc = FC_BOARD_PROFILES[hw.fcBoardId];
+    const gps = GPS_MODULE_PROFILES[hw.gpsModuleId];
+    document.getElementById('ref-board-sub')!.textContent =
+      `Active Hardware: ${fc.name} + ${gps.name} (switch boards anytime to update pad labels).`;
+
+    const tbody = document.getElementById('ref-pinout-tbody')!;
+    tbody.innerHTML = FULL_BUILD_PINOUT_ROWS.map((r) => {
+      const fromPad = PAD_BY_ID[r.fromPadId];
+      const toPad = PAD_BY_ID[r.toPadId];
+      const fromStr = `${fromPad?.componentId.toUpperCase() ?? ''} ${getEffectivePadLabel(r.fromPadId, hw)}`;
+      const toStr = `${toPad?.componentId.toUpperCase() ?? ''} ${getEffectivePadLabel(r.toPadId, hw)}`;
+      return `
+        <tr>
+          <td>${r.subsystem}</td>
+          <td class="ref-pad-code">${fromStr}</td>
+          <td class="ref-pad-code">${toStr}</td>
+          <td>${r.wireColor}</td>
+          <td>${r.note}</td>
+        </tr>`;
+    }).join('');
+
+    this.modalBackdrop.classList.remove('hidden');
+    this.modalReference.classList.remove('hidden');
+  }
+
   private openLevelsModal(): void {
     this.closeModals();
+    const { completed, total } = getCompletedExerciseCount(this.progress);
+    const subEl = document.getElementById('levels-sub-text');
+    if (subEl) {
+      subEl.textContent =
+        completed >= total
+          ? `All ${total}/${total} exercises mastered — Full Connection Reference Sample UNLOCKED!`
+          : `Progress: ${completed}/${total} exercises cleared. Complete all ${total} to unlock the Full Connection Reference Sample!`;
+    }
+
     const tabsEl = document.getElementById('levels-filter-tabs')!;
     tabsEl.innerHTML = '';
 
     const tierTabs: Array<{ key: 'all' | LevelDifficulty; label: string }> = [
-      { key: 'all', label: 'All (13)' },
+      { key: 'all', label: `All (${LEVELS.length})` },
       { key: 'beginner', label: 'Beginner' },
       { key: 'intermediate', label: 'Intermediate' },
       { key: 'advanced', label: 'Advanced' },
       { key: 'expert', label: 'Expert' },
+      { key: 'reference', label: 'Reference' },
       { key: 'sandbox', label: 'Sandbox' },
     ];
     for (const tab of tierTabs) {
@@ -932,13 +1210,21 @@ class DronePlayApp {
       const starsStr = record ? '★'.repeat(record.stars) + '☆'.repeat(3 - record.stars) : '☆☆☆';
       const tierInfo = DIFFICULTY_META[lvl.difficulty];
 
+      const metaText = lvl.isSandbox
+        ? 'All 12 Parts · Unlimited Wiring'
+        : lvl.isReference
+          ? unlocked
+            ? 'UNLOCKED · Pre-Wired 12-Part 3D Blueprint + Pinout Chart'
+            : `Complete all ${total} exercises to unlock (${completed}/${total} done)`
+          : `${starsStr} · Reward: +${lvl.coinReward} coins · ${lvl.skillFocus}`;
+
       const row = document.createElement('div');
       row.className = `level-row${lvl.id === this.activeLevel.id ? ' current' : ''}${unlocked ? '' : ' locked'}`;
       row.innerHTML = `
         <div>
-          <div class="row-title"><span class="tier-badge ${tierInfo.badgeClass}">${tierInfo.label}</span>${lvl.isSandbox ? 'Sandbox' : `Lvl ${lvl.number}`} · ${lvl.title}</div>
+          <div class="row-title"><span class="tier-badge ${tierInfo.badgeClass}">${tierInfo.label}</span>${lvl.isSandbox ? 'Sandbox' : lvl.isReference ? 'Master Sample' : `Lvl ${lvl.number}`} · ${lvl.title}</div>
           <div class="row-sub">${lvl.subtitle}</div>
-          <div class="row-meta">${lvl.isSandbox ? 'All 12 Parts · Unlimited Wiring' : `${starsStr} · Reward: +${lvl.coinReward} coins · ${lvl.skillFocus}`}</div>
+          <div class="row-meta">${metaText}</div>
         </div>
       `;
 
@@ -946,7 +1232,13 @@ class DronePlayApp {
       btn.type = 'button';
       btn.className = unlocked ? 'pill-btn pill-primary' : 'util-btn';
       btn.disabled = !unlocked;
-      btn.textContent = unlocked ? (lvl.id === this.activeLevel.id ? 'Active' : 'Start') : 'Locked';
+      btn.textContent = unlocked
+        ? lvl.id === this.activeLevel.id
+          ? 'Active'
+          : lvl.isReference
+            ? 'Open'
+            : 'Start'
+        : 'Locked';
       btn.addEventListener('click', () => {
         this.loadLevel(lvl.id);
         this.closeModals();
@@ -1065,8 +1357,10 @@ class DronePlayApp {
     document.getElementById('complete-tip')!.textContent = `Real-World Transfer: ${this.activeLevel.realWorldTip}`;
 
     const hasNext = LEVELS.some((l) => l.number === this.activeLevel.number + 1);
+    const unlockedMasterRef = !hasNext && areAllExercisesCompleted(this.progress);
     const nextBtn = document.getElementById('btn-complete-next')!;
-    nextBtn.classList.toggle('hidden', !hasNext);
+    nextBtn.textContent = unlockedMasterRef ? 'Open Master Reference →' : 'Next Exercise →';
+    nextBtn.classList.toggle('hidden', !hasNext && !unlockedMasterRef);
 
     this.modalBackdrop.classList.remove('hidden');
     this.modalComplete.classList.remove('hidden');
@@ -1076,6 +1370,7 @@ class DronePlayApp {
     this.modalBackdrop.classList.add('hidden');
     this.modalBoards.classList.add('hidden');
     this.modalLevels.classList.add('hidden');
+    this.modalReference.classList.add('hidden');
     this.modalShop.classList.add('hidden');
     this.modalComplete.classList.add('hidden');
   }

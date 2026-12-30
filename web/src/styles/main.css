@@ -997,10 +997,166 @@ body {
   border-color: #f4b084;
 }
 
+.tier-reference {
+  background: #e2efda;
+  color: #185c37;
+  border-color: #217346;
+}
+
 .tier-sandbox {
   background: #ededed;
   color: #3f3f46;
   border-color: #bfbfbf;
+}
+
+/* UI — Motor Rotation CW/CCW Strip */
+.motor-dir-bar {
+  border: 1px solid var(--excel-grid);
+  background: var(--surface-cell-alt);
+}
+
+.motor-dir-head {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  background: var(--surface-bar);
+  padding: 3px 7px;
+  border-bottom: 1px solid var(--excel-grid);
+}
+
+.motor-dir-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.mdir-cell {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 6px;
+  border-right: 1px solid var(--excel-grid);
+  border-bottom: 1px solid var(--excel-grid);
+  text-align: center;
+}
+
+.mdir-cell:nth-child(2n) {
+  border-right: none;
+}
+
+.mdir-cell:nth-last-child(-n + 2) {
+  border-bottom: none;
+}
+
+.mdir-cell.dir-cw {
+  color: #92400e;
+  background: #fffbeb;
+}
+
+.mdir-cell.dir-ccw {
+  color: #075985;
+  background: #f0f9ff;
+}
+
+.mdir-cell.spinning {
+  color: var(--excel-green-dark);
+  background: var(--excel-green-soft);
+}
+
+.mdir-cell.faulted {
+  color: var(--accent-danger);
+  background: var(--accent-danger-soft);
+}
+
+/* UI — Interactive 2.4GHz RC Radio Transmitter Panel */
+.tx-control-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--surface-cell-alt);
+  border: 1px solid var(--excel-border);
+}
+
+.tx-link-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border: 1px solid var(--excel-border);
+  background: var(--surface-cell);
+  color: var(--text-secondary);
+}
+
+.tx-link-badge.bound {
+  background: var(--excel-green-soft);
+  border-color: var(--excel-green);
+  color: var(--excel-green-dark);
+}
+
+.tx-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tx-btn-row .util-btn {
+  flex: 1 1 auto;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+/* UI — Master Reference Pinout Button & Excel Table */
+.ref-sheet-bar {
+  display: flex;
+}
+
+.ref-sheet-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 7px 10px;
+  background: var(--excel-green);
+  border-color: var(--excel-green-dark);
+  color: #ffffff;
+}
+
+.ref-motor-banner {
+  padding: 6px 8px;
+  background: var(--excel-green-soft);
+  border: 1px solid var(--excel-green);
+  font-size: 11.5px;
+  color: var(--excel-green-dark);
+}
+
+.ref-pinout-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  border: 1px solid var(--excel-border);
+}
+
+.ref-pinout-table th {
+  background: var(--surface-bar);
+  color: var(--text-primary);
+  font-weight: 700;
+  text-align: left;
+  padding: 5px 6px;
+  border: 1px solid var(--excel-border);
+}
+
+.ref-pinout-table td {
+  padding: 4px 6px;
+  border: 1px solid var(--excel-grid);
+  color: var(--text-primary);
+}
+
+.ref-pinout-table tbody tr:nth-child(even) {
+  background: var(--surface-cell-alt);
+}
+
+.ref-pad-code {
+  font-family: var(--font-mono);
+  font-weight: 700;
 }
 
 /* UI — Interactive 9g PWM Servo Test Strip */

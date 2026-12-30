@@ -1,6 +1,7 @@
 import {
   ALL_PADS,
   BATTERY_FULL_VOLTS,
+  BEC_5V_VOLTS,
   BEC_9V_VOLTS,
   DEFAULT_HARDWARE_SELECTION,
   FC_BOARD_PROFILES,
@@ -15,6 +16,7 @@ import type {
   HardwareSelection,
   MotorStatus,
   PadDef,
+  RadioTxState,
   SimulationReport,
   Wire,
 } from './types';
@@ -110,8 +112,8 @@ function hasDirectWireBetweenNets(
 }
 
 /* Sim — Pre-power Multimeter Continuity Test
-   Simulates probing BAT+ vs BAT-, 5V/4V5 vs GND, and 9V vs GND in diode/continuity
-   mode BEFORE connecting live LiPo power. */
+   Simulates probing BAT+ vs BAT-, 9V vs GND, 5V/4V5 vs GND, and 3V3 vs GND
+   in diode/continuity mode BEFORE connecting live LiPo power. */
 export function runContinuityCheck(wires: Wire[]): ContinuityResult {
   const uf = buildNetlist(wires, true);
 
@@ -120,11 +122,17 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
   const fcPowerShort = uf.connected('fc:vbat', 'fc:gnd');
   const bec5vShort = uf.connected('fc:5v_u1', 'fc:gnd');
   const bec9vShort = uf.connected('fc:9v', 'fc:gnd');
+  const bec3v3Short = uf.connected('fc:3v3', 'fc:gnd');
   const vbatTo5vShort =
     uf.connected('esc:bat_pos', 'fc:5v_u1') ||
     uf.connected('battery:pos', 'fc:5v_u1') ||
     uf.connected('fc:vbat', 'fc:5v_u1');
   const rail9vTo5vShort = uf.connected('fc:9v', 'fc:5v_u1');
+  const highTo3v3Short =
+    uf.connected('fc:5v_u1', 'fc:3v3') ||
+    uf.connected('fc:9v', 'fc:3v3') ||
+    uf.connected('fc:vbat', 'fc:3v3') ||
+    uf.connected('esc:bat_pos', 'fc:3v3');
   const reversedBattery =
     uf.connected('battery:pos', 'esc:bat_neg') ||
     uf.connected('battery:neg', 'esc:bat_pos') ||
@@ -156,7 +164,7 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
       passed: false,
       resistanceLabel: '0.5 Ω (5V/4V5 SHORT)',
       beepAlarm: true,
-      summary: '5V/4V5 RAIL SHORT! Regulated 5V/4V5 pad is bridged to GND. Check ELRS/GPS power wires.',
+      summary: '5V/4V5 RAIL SHORT! Regulated 5V/4V5 pad is bridged to GND. Check ELRS/GPS/Camera/Servo power wires.',
       shortedPadIds: ['fc:5v_u1', 'fc:gnd'],
     };
   }
@@ -171,15 +179,35 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
     };
   }
 
-  if (vbatTo5vShort || rail9vTo5vShort) {
+  if (bec3v3Short) {
     return {
       passed: false,
-      resistanceLabel: vbatTo5vShort ? '0.3 Ω (VBAT→5V)' : '0.4 Ω (9V→5V)',
+      resistanceLabel: '0.6 Ω (3.3V MCU SHORT)',
       beepAlarm: true,
-      summary: vbatTo5vShort
-        ? 'RAIL BRIDGE! High-voltage VBAT (16.8V) is bridged to the 5V/4V5 rail. Disconnect immediately!'
-        : 'RAIL BRIDGE! The 9V VTX BEC is bridged to the 5V/4V5 rail. Disconnect before powering!',
-      shortedPadIds: vbatTo5vShort ? ['fc:5v_u1', 'fc:vbat', 'esc:bat_pos'] : ['fc:9v', 'fc:5v_u1'],
+      summary: '3.3V RAIL SHORT! The STM32 3V3 rail is shorted directly to GND.',
+      shortedPadIds: ['fc:3v3', 'fc:gnd'],
+    };
+  }
+
+  if (vbatTo5vShort || rail9vTo5vShort || highTo3v3Short) {
+    return {
+      passed: false,
+      resistanceLabel: highTo3v3Short
+        ? '0.3 Ω (HIGH→3V3)'
+        : vbatTo5vShort
+          ? '0.3 Ω (VBAT→5V)'
+          : '0.4 Ω (9V→5V)',
+      beepAlarm: true,
+      summary: highTo3v3Short
+        ? '3.3V RAIL BRIDGE! Higher voltage (5V/9V/VBAT) is bridged to the 3V3 STM32 rail — instant MCU failure!'
+        : vbatTo5vShort
+          ? 'RAIL BRIDGE! High-voltage VBAT (16.8V) is bridged to the 5V/4V5 rail. Disconnect immediately!'
+          : 'RAIL BRIDGE! The 9V VTX BEC is bridged to the 5V/4V5 rail. Disconnect before powering!',
+      shortedPadIds: highTo3v3Short
+        ? ['fc:3v3', 'fc:5v_u1']
+        : vbatTo5vShort
+          ? ['fc:5v_u1', 'fc:vbat', 'esc:bat_pos']
+          : ['fc:9v', 'fc:5v_u1'],
     };
   }
 
@@ -187,7 +215,7 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
     passed: true,
     resistanceLabel: 'OL (Open / Capacitor Charge)',
     beepAlarm: false,
-    summary: 'Continuity clear: no dead short across BAT+/BAT-, 9V/GND, or 5V/GND. Safe to test with Smoke Stopper.',
+    summary: 'Continuity clear: no dead short across BAT+/BAT-, 9V/GND, 5V/GND, or 3V3/GND. Safe to test with Smoke Stopper.',
     shortedPadIds: [],
   };
 }
@@ -201,6 +229,7 @@ export function simulateCircuit(
     powered: boolean;
     smokeStopperEnabled: boolean;
     hardware?: HardwareSelection;
+    txState?: Partial<RadioTxState>;
   },
 ): SimulationReport {
   const { powered, smokeStopperEnabled } = options;
@@ -289,6 +318,20 @@ export function simulateCircuit(
     });
   }
 
+  if (uf.connected('fc:3v3', 'fc:gnd')) {
+    pushFault({
+      id: 'short:fc_3v3_gnd',
+      code: 'SHORT_CIRCUIT',
+      severity: 'critical',
+      title: '3.3V STM32 Rail Shorted to Ground',
+      detail: 'The onboard 3.3V MCU logic regulator (3V3) is shorted directly to GND.',
+      fixHint: 'Cut the wire bridging FC 3V3 to GND.',
+      affectedPadIds: ['fc:3v3', 'fc:gnd'],
+      affectedWireIds: findWiresInNet(wires, uf, 'fc:3v3'),
+      affectedComponents: ['fc'],
+    });
+  }
+
   // 2. Reverse Polarity Checks (Main Battery, ESC->FC, ELRS, GPS)
   const batReversedOnEsc =
     (uf.connected('battery:pos', 'esc:bat_neg') || uf.connected('battery:neg', 'esc:bat_pos')) &&
@@ -358,10 +401,12 @@ export function simulateCircuit(
     });
   }
 
-  // 3. Overvoltage Checks (16.8V VBAT OR 9V VTX BEC routed to 5V/logic pads)
+  // 3. Overvoltage Checks (16.8V VBAT, 9V VTX BEC, or 5V routed to 3.3V MCU rail)
   const highVoltagePads = ['battery:pos', 'esc:bat_pos', 'esc:vbat_out', 'fc:vbat'];
   const highVoltageRoots = new Set(highVoltagePads.map((id) => uf.find(id)));
   const rail9vRoot = uf.find('fc:9v');
+  const rail5vRoot = uf.find('fc:5v_u1');
+  const rail3v3Root = uf.find('fc:3v3');
   const batPosRoot = uf.find('battery:pos');
 
   for (const pad of ALL_PADS) {
@@ -385,16 +430,40 @@ export function simulateCircuit(
         code: 'OVERVOLTAGE',
         severity: 'critical',
         title: `9V VTX Rail Overvoltage on ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} (${BEC_9V_VOLTS}V → ${pad.maxVoltage}V max)`,
-        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for 5V max, but it is wired to the 9V VTX BEC pad — this destroys 5V Camera, Servo, GPS & ELRS boards!`,
+        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for ${pad.maxVoltage}V max, but it is wired to the 9V VTX BEC pad — this destroys 5V Camera, Servo, GPS, ELRS & 3.3V MCU circuits!`,
         fixHint: `Move ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} off the 9V VTX pad and onto a regulated 5V/4V5 pad.`,
         affectedPadIds: [pad.id, 'fc:9v'],
         affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id, 'fc:9v'])),
         affectedComponents: [pad.componentId],
       });
+    } else if (pad.maxVoltage < BEC_5V_VOLTS && padRoot === rail5vRoot) {
+      pushFault({
+        id: `overvoltage5v:${pad.id}`,
+        code: 'OVERVOLTAGE',
+        severity: 'critical',
+        title: `5V Overvoltage on 3.3V Rail (${pad.componentId.toUpperCase()} ${padLabel(pad.id)})`,
+        detail: `The 3.3V STM32 logic pad (${padLabel(pad.id)}, max 3.6V) is bridged to the 5V BEC rail — this burns the Flight Controller MCU!`,
+        fixHint: 'Cut the wire connecting 3V3 to any 5V/4V5 pad immediately.',
+        affectedPadIds: [pad.id, 'fc:5v_u1'],
+        affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id])),
+        affectedComponents: [pad.componentId, 'fc'],
+      });
+    } else if (pad.role === 'PWR_5V_IN' && padRoot === rail3v3Root) {
+      pushFault({
+        id: `undervoltage3v3:${pad.id}`,
+        code: 'SIGNAL_MISMATCH',
+        severity: 'warning',
+        title: `${pad.componentId.toUpperCase()} 5V Power Wired to 3V3 Rail`,
+        detail: `${pad.componentId.toUpperCase()} requires a regulated 5V/4V5 BEC supply; the 3.3V MCU rail (300mA max) cannot power 5V servos, receivers, GPS, or cameras and can brown out the STM32.`,
+        fixHint: `Move ${pad.componentId.toUpperCase()} 5V (Red) from 3V3 to any FC 5V or 4V5 pad.`,
+        affectedPadIds: [pad.id, 'fc:3v3'],
+        affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id, 'fc:3v3'])),
+        affectedComponents: [pad.componentId, 'fc'],
+      });
     }
   }
 
-  // 4. UART Crossover Checks (TX must go to RX; RX must go to TX)
+  // 4. UART Crossover Checks (TX must go to RX; RX must go to TX) + ELRS-on-SBUS Check
   checkUartPair(
     wires,
     uf,
@@ -420,6 +489,20 @@ export function simulateCircuit(
     pushFault,
   );
   checkGenericTxTxRxRx(wires, uf, padLabel, pushFault);
+
+  if (uf.connected('elrs:tx', 'fc:sbus_top') || uf.connected('elrs:rx', 'fc:sbus_top')) {
+    pushFault({
+      id: 'elrs:on_sbus',
+      code: 'UART_CROSSOVER_ERROR',
+      severity: 'warning',
+      title: 'ELRS Receiver Wired to Inverted SBUS Pad',
+      detail: 'ExpressLRS uses full-duplex CRSF serial telemetry (UART TX↔RX), NOT an inverted single-wire SBUS pad.',
+      fixHint: `Wire ELRS TX → FC ${padLabel('fc:rx1')} and ELRS RX → FC ${padLabel('fc:tx1')}.`,
+      affectedPadIds: ['elrs:tx', 'elrs:rx', 'fc:sbus_top'],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['fc:sbus_top', 'fc:sbus_bot'])),
+      affectedComponents: ['elrs', 'fc'],
+    });
+  }
 
   // 5. I2C Compass Checks (Straight-through: SDA->SDA, SCL->SCL)
   if (uf.connected('fc:sda', 'gps:scl') || uf.connected('fc:scl', 'gps:sda')) {
@@ -465,48 +548,90 @@ export function simulateCircuit(
     });
   }
 
-  if (uf.connected('vtx:sa', 'fc:rx1') || uf.connected('vtx:sa', 'fc:rx2')) {
-    const wrongRx = uf.connected('vtx:sa', 'fc:rx1') ? 'fc:rx1' : 'fc:rx2';
+  const wrongSaRxPads = ['fc:rx1', 'fc:rx2', 'fc:rx_vtx', 'fc:r3', 'fc:r5', 'fc:tel'];
+  const hitWrongSaRx = wrongSaRxPads.find((rxId) => uf.connected('vtx:sa', rxId));
+  if (hitWrongSaRx) {
     pushFault({
       id: 'vtx:sa_on_rx',
       code: 'VTX_CONTROL_ERROR',
       severity: 'warning',
-      title: `VTX SmartAudio Wired to RX Pad (${padLabel(wrongRx)})`,
-      detail: 'IRC Tramp / SmartAudio is a single-wire half-duplex protocol driven from an FC UART TX pad (e.g. T1), never an RX pad.',
+      title: `VTX SmartAudio Wired to RX Pad (${padLabel(hitWrongSaRx)})`,
+      detail: 'IRC Tramp / SmartAudio is a single-wire half-duplex protocol driven from an FC UART TX pad (e.g. T1 or T3), never an RX pad.',
       fixHint: `Move VTX SA (Green) to FC ${padLabel('fc:tx_vtx')} (TX pad).`,
-      affectedPadIds: ['vtx:sa', wrongRx],
-      affectedWireIds: findWiresTouchingPads(wires, new Set(['vtx:sa', wrongRx])),
+      affectedPadIds: ['vtx:sa', hitWrongSaRx],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['vtx:sa', hitWrongSaRx])),
       affectedComponents: ['vtx', 'fc'],
     });
   }
 
-  // 5c. 9g PWM Servo Signal Routing Check (Servo PWM must connect to FC S9 output)
+  // 5c. 9g PWM Servo Signal Routing Check (Accepts dedicated S9 and remappable M5–M8 timer outputs)
+  const validServoOutputIds = new Set(['fc:s9', 'fc:m5', 'fc:m6', 'fc:m7', 'fc:m8']);
   const servoPwmMembers = uf.getNetMembers('servo:pwm');
   for (const memberId of servoPwmMembers) {
-    if (memberId === 'servo:pwm' || memberId === 'fc:s9') continue;
+    if (memberId === 'servo:pwm' || validServoOutputIds.has(memberId)) continue;
     const mp = PAD_BY_ID[memberId];
-    if (
-      mp &&
-      (mp.role === 'UART_TX' ||
-        mp.role === 'UART_RX' ||
-        mp.role === 'I2C_SDA' ||
-        mp.role === 'I2C_SCL' ||
-        mp.role === 'VIDEO_CAM_IN' ||
-        mp.role === 'VIDEO_VTX_OUT' ||
-        mp.role === 'MOTOR_SIG_OUT')
-    ) {
+    if (!mp) continue;
+    const isIncompatibleSignal =
+      mp.role === 'UART_TX' ||
+      mp.role === 'UART_RX' ||
+      mp.role === 'I2C_SDA' ||
+      mp.role === 'I2C_SCL' ||
+      mp.role === 'VIDEO_CAM_IN' ||
+      mp.role === 'VIDEO_VTX_OUT' ||
+      mp.role === 'MOTOR_SIG_OUT' ||
+      mp.role === 'LED_STRIP' ||
+      mp.role === 'ESC_TELEM_IN' ||
+      mp.role === 'ESC_TELEM_OUT' ||
+      mp.role === 'CURRENT_SENS_IN' ||
+      mp.role === 'CURRENT_SENS_OUT' ||
+      mp.role === 'CAM_CTRL' ||
+      mp.role === 'BUZZER_POS' ||
+      mp.role === 'BUZZER_NEG' ||
+      mp.role === 'SBUS_IN' ||
+      mp.role === 'PWR_3V3_OUT';
+
+    if (isIncompatibleSignal) {
+      let specificReason = `A 50Hz PWM servo requires a dedicated servo timer output (${padLabel('fc:s9')} or remapped M5–M8), not ${padLabel(memberId)}.`;
+      if (mp.role === 'LED_STRIP') {
+        specificReason = `${padLabel(memberId)} is an 800kHz WS2812B RGB LED strip data pad, NOT a 50Hz PWM servo output.`;
+      } else if (mp.role === 'ESC_TELEM_IN' || mp.role === 'ESC_TELEM_OUT') {
+        specificReason = `${padLabel(memberId)} is ESC Telemetry (UART5 RX), NOT a 50Hz PWM servo output.`;
+      } else if (mp.role === 'CURRENT_SENS_IN' || mp.role === 'CURRENT_SENS_OUT') {
+        specificReason = `${padLabel(memberId)} is the ESC Current Sensor analog ADC input, NOT a PWM servo output.`;
+      } else if (mp.role === 'CAM_CTRL') {
+        specificReason = `${padLabel(memberId)} is analog Camera OSD Joystick Control, NOT a PWM servo output.`;
+      } else if (mp.role === 'BUZZER_POS' || mp.role === 'BUZZER_NEG') {
+        specificReason = `${padLabel(memberId)} is an active piezo buzzer output, NOT a 50Hz PWM servo signal.`;
+      } else if (mp.role === 'SBUS_IN') {
+        specificReason = `${padLabel(memberId)} is an inverted SBUS receiver input, NOT a PWM servo output.`;
+      }
       pushFault({
         id: `servo:wrong_signal_${memberId}`,
         code: 'SIGNAL_MISMATCH',
         severity: 'warning',
-        title: `Servo PWM Wired to Wrong Pad (${padLabel(memberId)})`,
-        detail: `A 50Hz PWM servo requires a dedicated servo timer output (${padLabel('fc:s9')}), not ${padLabel(memberId)}.`,
-        fixHint: `Connect Servo PWM (Orange) to FC ${padLabel('fc:s9')}.`,
+        title: `Servo PWM Wired to Incompatible Pad (${padLabel(memberId)})`,
+        detail: specificReason,
+        fixHint: `Move Servo PWM (Orange) to FC ${padLabel('fc:s9')} (or remapped M5–M8).`,
         affectedPadIds: ['servo:pwm', memberId],
         affectedWireIds: findWiresTouchingPads(wires, new Set(['servo:pwm', memberId])),
         affectedComponents: ['servo', 'fc'],
       });
     }
+  }
+
+  // 5d. ESC Telemetry (T) & Current Sensor (C) Swap Check
+  if (uf.connected('esc:tel', 'fc:curr') || uf.connected('esc:curr', 'fc:tel')) {
+    pushFault({
+      id: 'esc:tel_curr_swap',
+      code: 'SIGNAL_MISMATCH',
+      severity: 'warning',
+      title: 'ESC Telemetry (T) & Current Sensor (C) Swapped',
+      detail: 'ESC T (digital UART telemetry) and ESC C (analog current sensor ADC) are crossed on the 8-pin harness.',
+      fixHint: `Wire ESC T → FC ${padLabel('fc:tel')} and ESC C → FC ${padLabel('fc:curr')}.`,
+      affectedPadIds: ['esc:tel', 'esc:curr', 'fc:tel', 'fc:curr'],
+      affectedWireIds: findWiresTouchingPads(wires, new Set(['esc:tel', 'esc:curr', 'fc:tel', 'fc:curr'])),
+      affectedComponents: ['esc', 'fc'],
+    });
   }
 
   // 6. ESC <-> FC Motor Signal Mapping Checks (S1->M1 .. S4->M4)
@@ -731,8 +856,15 @@ export function simulateCircuit(
     });
   }
 
+  const servoSignalAnyValid =
+    uf.connected('servo:pwm', 'fc:s9') ||
+    uf.connected('servo:pwm', 'fc:m5') ||
+    uf.connected('servo:pwm', 'fc:m6') ||
+    uf.connected('servo:pwm', 'fc:m7') ||
+    uf.connected('servo:pwm', 'fc:m8');
+
   if (
-    (uf.connected('fc:5v_cam', 'servo:5v') || uf.connected('fc:s9', 'servo:pwm')) &&
+    (uf.connected('fc:5v_cam', 'servo:5v') || servoSignalAnyValid) &&
     !uf.connected('fc:gnd', 'servo:gnd')
   ) {
     pushFault({
@@ -741,7 +873,7 @@ export function simulateCircuit(
       severity: 'warning',
       title: '9g Servo Missing Ground Wire',
       detail: 'PWM servo has 5V or PWM signal wired, but no common GND with the FC.',
-      fixHint: 'Connect FC G → Servo GND (Black wire).',
+      fixHint: 'Connect any FC G pad → Servo GND (Black wire).',
       affectedPadIds: ['fc:gnd_cam', 'servo:gnd'],
       affectedWireIds: [],
       affectedComponents: ['servo'],
@@ -760,10 +892,30 @@ export function simulateCircuit(
   const bec5vActive = fcPowered;
   const bec9vActive = fcPowered;
 
+  const escTelemetryLinked =
+    escPowered &&
+    fcPowered &&
+    uf.connected('esc:tel', 'fc:tel') &&
+    !uf.connected('esc:tel', 'fc:curr');
+  const currentSensorLinked =
+    escPowered &&
+    fcPowered &&
+    uf.connected('esc:curr', 'fc:curr') &&
+    !uf.connected('esc:curr', 'fc:tel');
+
   const elrsPowered =
     bec5vActive && uf.connected('fc:5v_u1', 'elrs:5v') && uf.connected('fc:gnd', 'elrs:gnd');
   const elrsLinked =
-    elrsPowered && uf.connected('fc:tx1', 'elrs:rx') && uf.connected('fc:rx1', 'elrs:tx');
+    elrsPowered &&
+    uf.connected('fc:tx1', 'elrs:rx') &&
+    uf.connected('fc:rx1', 'elrs:tx') &&
+    !faults.some((f) => f.affectedComponents.includes('elrs'));
+
+  const txBound = Boolean(options.txState?.bound) && elrsLinked && faults.length === 0;
+  const txArmed = txBound && Boolean(options.txState?.armed);
+  const txThrottlePct = txArmed
+    ? Math.max(0, Math.min(100, options.txState?.throttlePct ?? 0))
+    : 0;
 
   const gpsPowered =
     bec5vActive && uf.connected('fc:5v_u2', 'gps:5v') && uf.connected('fc:gnd', 'gps:gnd');
@@ -789,7 +941,7 @@ export function simulateCircuit(
     !faults.some((f) => f.code === 'VIDEO_SIGNAL_ERROR');
   const vtxSmartAudioLinked =
     vtxPowered &&
-    uf.connected('vtx:sa', 'fc:tx_vtx') &&
+    (uf.connected('vtx:sa', 'fc:tx_vtx') || uf.connected('vtx:sa', 'fc:t3')) &&
     !faults.some((f) => f.code === 'VTX_CONTROL_ERROR');
   const analogFpvLive = cameraVideoLinked && vtxVideoLinked;
 
@@ -797,7 +949,7 @@ export function simulateCircuit(
     bec5vActive && uf.connected('fc:5v_cam', 'servo:5v') && uf.connected('fc:gnd', 'servo:gnd');
   const servoSignalLinked =
     servoPowered &&
-    uf.connected('servo:pwm', 'fc:s9') &&
+    servoSignalAnyValid &&
     !faults.some((f) => f.affectedComponents.includes('servo'));
   const servoActive = servoPowered && servoSignalLinked;
 
@@ -849,7 +1001,8 @@ export function simulateCircuit(
       if (cameraPowered) estimatedCurrentAmps += 0.14;
       if (vtxPowered) estimatedCurrentAmps += 0.38;
       if (servoActive) estimatedCurrentAmps += 0.18;
-      estimatedCurrentAmps += motorStatuses.filter((m) => m.spinning).length * 0.45;
+      const perMotorAmps = 0.45 + (txThrottlePct / 100) * 2.8;
+      estimatedCurrentAmps += motorStatuses.filter((m) => m.spinning).length * perMotorAmps;
     }
   }
 
@@ -868,10 +1021,14 @@ export function simulateCircuit(
       bec5vActive,
       bec9vActive,
       escSignalsReady: allSignalsOk,
+      escTelemetryLinked,
+      currentSensorLinked,
       motorsReadyCount,
       motors: motorStatuses,
       elrsPowered,
       elrsLinked,
+      txBound,
+      txArmed,
       gpsPowered,
       gpsUartLinked,
       compassLinked,
