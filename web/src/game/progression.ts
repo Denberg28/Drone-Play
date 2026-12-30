@@ -1,8 +1,10 @@
+import { DEFAULT_HARDWARE_SELECTION, FC_BOARD_PROFILES, GPS_MODULE_PROFILES } from '../sim/hardwareCatalog';
+import type { FcBoardId, GpsModuleId } from '../sim/types';
 import { LEVELS, SHOP_ITEMS } from './levels';
 
 /* Game — Offline local persistence and progression rules
-   All player progress (coins, stars, unlocked levels, equipped cosmetics) is stored
-   100% locally in localStorage under STORAGE_KEY. Zero cloud/network dependency. */
+   All player progress (coins, stars, unlocked levels, equipped cosmetics, and
+   selected FC/GPS hardware boards) is stored 100% locally in localStorage. */
 
 export const STORAGE_KEY = 'drone_play_progress_v1';
 
@@ -14,6 +16,8 @@ export interface PlayerProgress {
   ownedShopIds: string[];
   equippedMatId: string;
   equippedMotorId: string;
+  selectedFcBoardId: FcBoardId;
+  selectedGpsModuleId: GpsModuleId;
 }
 
 export interface TechnicianRank {
@@ -39,6 +43,8 @@ export function createDefaultProgress(): PlayerProgress {
     ownedShopIds: ['mat_slate', 'motor_gunmetal'],
     equippedMatId: 'mat_slate',
     equippedMotorId: 'motor_gunmetal',
+    selectedFcBoardId: DEFAULT_HARDWARE_SELECTION.fcBoardId,
+    selectedGpsModuleId: DEFAULT_HARDWARE_SELECTION.gpsModuleId,
   };
 }
 
@@ -138,12 +144,23 @@ export function loadProgress(): PlayerProgress {
     if (parsed.version !== 1 || typeof parsed.coins !== 'number') {
       return createDefaultProgress();
     }
+    const defaults = createDefaultProgress();
+    const validFc =
+      parsed.selectedFcBoardId && parsed.selectedFcBoardId in FC_BOARD_PROFILES
+        ? parsed.selectedFcBoardId
+        : defaults.selectedFcBoardId;
+    const validGps =
+      parsed.selectedGpsModuleId && parsed.selectedGpsModuleId in GPS_MODULE_PROFILES
+        ? parsed.selectedGpsModuleId
+        : defaults.selectedGpsModuleId;
     return {
-      ...createDefaultProgress(),
+      ...defaults,
       ...parsed,
+      selectedFcBoardId: validFc,
+      selectedGpsModuleId: validGps,
       ownedShopIds: Array.isArray(parsed.ownedShopIds)
         ? Array.from(new Set(['mat_slate', 'motor_gunmetal', ...parsed.ownedShopIds]))
-        : ['mat_slate', 'motor_gunmetal'],
+        : defaults.ownedShopIds,
       completedLevels: parsed.completedLevels ?? {},
     };
   } catch {
@@ -156,6 +173,6 @@ export function saveProgress(progress: PlayerProgress): void {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
   } catch {
-    // Ignore storage quota exceptions gracefully in restricted browsers
+    // Ignore storage quota exceptions gracefully
   }
 }

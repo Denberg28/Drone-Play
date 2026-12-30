@@ -1,6 +1,10 @@
 import {
   ALL_PADS,
   BATTERY_FULL_VOLTS,
+  BEC_9V_VOLTS,
+  DEFAULT_HARDWARE_SELECTION,
+  FC_BOARD_PROFILES,
+  getEffectivePadLabel,
   INTERNAL_BOARD_BRIDGES,
   PAD_BY_ID,
 } from './hardwareCatalog';
@@ -8,6 +12,7 @@ import type {
   ComponentId,
   ContinuityResult,
   DiagnosticFault,
+  HardwareSelection,
   MotorStatus,
   PadDef,
   SimulationReport,
@@ -105,8 +110,8 @@ function hasDirectWireBetweenNets(
 }
 
 /* Sim — Pre-power Multimeter Continuity Test
-   Simulates probing BAT+ vs BAT- and 5V vs GND in diode/continuity mode BEFORE
-   connecting live LiPo power. Teaches the #1 real-world FPV safety habit. */
+   Simulates probing BAT+ vs BAT-, 5V/4V5 vs GND, and 9V vs GND in diode/continuity
+   mode BEFORE connecting live LiPo power. */
 export function runContinuityCheck(wires: Wire[]): ContinuityResult {
   const uf = buildNetlist(wires, true);
 
@@ -114,59 +119,67 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
   const escPowerShort = uf.connected('esc:bat_pos', 'esc:bat_neg');
   const fcPowerShort = uf.connected('fc:vbat', 'fc:gnd');
   const bec5vShort = uf.connected('fc:5v_u1', 'fc:gnd');
+  const bec9vShort = uf.connected('fc:9v', 'fc:gnd');
   const vbatTo5vShort =
     uf.connected('esc:bat_pos', 'fc:5v_u1') ||
     uf.connected('battery:pos', 'fc:5v_u1') ||
     uf.connected('fc:vbat', 'fc:5v_u1');
+  const rail9vTo5vShort = uf.connected('fc:9v', 'fc:5v_u1');
   const reversedBattery =
     uf.connected('battery:pos', 'esc:bat_neg') ||
     uf.connected('battery:neg', 'esc:bat_pos') ||
     uf.connected('battery:pos', 'fc:gnd') ||
     uf.connected('battery:neg', 'fc:vbat');
 
-  const shortedPadIds: string[] = [];
-
   if (batteryMainShort || escPowerShort || fcPowerShort) {
-    shortedPadIds.push('esc:bat_pos', 'esc:bat_neg', 'battery:pos', 'battery:neg');
     return {
       passed: false,
       resistanceLabel: '0.2 Ω (DEAD SHORT)',
       beepAlarm: true,
       summary: 'CONTINUITY ALARM! VBAT/BAT+ is shorted directly to GND/BAT-. Do NOT plug in the LiPo.',
-      shortedPadIds,
+      shortedPadIds: ['esc:bat_pos', 'esc:bat_neg', 'battery:pos', 'battery:neg'],
     };
   }
 
   if (reversedBattery) {
-    shortedPadIds.push('battery:pos', 'battery:neg', 'esc:bat_pos', 'esc:bat_neg');
     return {
       passed: false,
       resistanceLabel: 'REVERSE DIODE (0.4V)',
       beepAlarm: true,
       summary: 'POLARITY ALARM! Battery + and - are reversed into the ESC/FC power pads. Swap before powering!',
-      shortedPadIds,
+      shortedPadIds: ['battery:pos', 'battery:neg', 'esc:bat_pos', 'esc:bat_neg'],
     };
   }
 
   if (bec5vShort) {
-    shortedPadIds.push('fc:5v_u1', 'fc:gnd');
     return {
       passed: false,
-      resistanceLabel: '0.5 Ω (5V SHORT)',
+      resistanceLabel: '0.5 Ω (5V/4V5 SHORT)',
       beepAlarm: true,
-      summary: '5V RAIL SHORT! Regulated 5V pad is bridged to GND. Check ELRS/GPS power wires.',
-      shortedPadIds,
+      summary: '5V/4V5 RAIL SHORT! Regulated 5V/4V5 pad is bridged to GND. Check ELRS/GPS power wires.',
+      shortedPadIds: ['fc:5v_u1', 'fc:gnd'],
     };
   }
 
-  if (vbatTo5vShort) {
-    shortedPadIds.push('fc:5v_u1', 'fc:vbat', 'esc:bat_pos');
+  if (bec9vShort) {
     return {
       passed: false,
-      resistanceLabel: '0.3 Ω (VBAT->5V)',
+      resistanceLabel: '0.4 Ω (9V BEC SHORT)',
       beepAlarm: true,
-      summary: 'RAIL BRIDGE! High-voltage VBAT (16.8V) is bridged to the 5V rail. Disconnect immediately!',
-      shortedPadIds,
+      summary: '9V BEC SHORT! The 9V VTX rail is shorted directly to GND.',
+      shortedPadIds: ['fc:9v', 'fc:gnd'],
+    };
+  }
+
+  if (vbatTo5vShort || rail9vTo5vShort) {
+    return {
+      passed: false,
+      resistanceLabel: vbatTo5vShort ? '0.3 Ω (VBAT→5V)' : '0.4 Ω (9V→5V)',
+      beepAlarm: true,
+      summary: vbatTo5vShort
+        ? 'RAIL BRIDGE! High-voltage VBAT (16.8V) is bridged to the 5V/4V5 rail. Disconnect immediately!'
+        : 'RAIL BRIDGE! The 9V VTX BEC is bridged to the 5V/4V5 rail. Disconnect before powering!',
+      shortedPadIds: vbatTo5vShort ? ['fc:5v_u1', 'fc:vbat', 'esc:bat_pos'] : ['fc:9v', 'fc:5v_u1'],
     };
   }
 
@@ -174,19 +187,27 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
     passed: true,
     resistanceLabel: 'OL (Open / Capacitor Charge)',
     beepAlarm: false,
-    summary: 'Continuity clear: no dead short across BAT+/BAT- or 5V/GND. Safe to test with Smoke Stopper.',
+    summary: 'Continuity clear: no dead short across BAT+/BAT-, 9V/GND, or 5V/GND. Safe to test with Smoke Stopper.',
     shortedPadIds: [],
   };
 }
 
 /* Sim — Full FPV Electrical & Fault Simulation
-   Evaluates all wires against real-world FPV drone electrical rules and returns
-   structured faults, subsystem status, smoke stopper trip state, and motor spin state. */
+   Evaluates all wires against real-world FPV drone electrical rules and active
+   board/GPS profiles, returning structured faults, subsystem state, and motor spin state. */
 export function simulateCircuit(
   wires: Wire[],
-  options: { powered: boolean; smokeStopperEnabled: boolean },
+  options: {
+    powered: boolean;
+    smokeStopperEnabled: boolean;
+    hardware?: HardwareSelection;
+  },
 ): SimulationReport {
   const { powered, smokeStopperEnabled } = options;
+  const hardware = options.hardware ?? DEFAULT_HARDWARE_SELECTION;
+  const fcProfile = FC_BOARD_PROFILES[hardware.fcBoardId] ?? FC_BOARD_PROFILES.speedybee_f405_v4;
+  const padLabel = (id: string) => getEffectivePadLabel(id, hardware);
+
   const uf = buildNetlist(wires, true);
   const faults: DiagnosticFault[] = [];
   const addedFaultIds = new Set<string>();
@@ -199,7 +220,6 @@ export function simulateCircuit(
 
   // 1. Direct Battery / Power Rail Short Circuits
   if (uf.connected('battery:pos', 'battery:neg')) {
-    const netPads = new Set(uf.getNetMembers('battery:pos'));
     pushFault({
       id: 'short:battery_main',
       code: 'SHORT_CIRCUIT',
@@ -211,7 +231,6 @@ export function simulateCircuit(
       affectedWireIds: findWiresInNet(wires, uf, 'battery:pos'),
       affectedComponents: ['battery', 'esc'],
     });
-    void netPads;
   }
 
   if (uf.connected('esc:bat_pos', 'esc:bat_neg') && !uf.connected('battery:pos', 'battery:neg')) {
@@ -233,9 +252,9 @@ export function simulateCircuit(
       id: 'short:fc_vbat_gnd',
       code: 'SHORT_CIRCUIT',
       severity: 'critical',
-      title: 'Flight Controller Power Short (VBAT to GND)',
-      detail: 'FC VBAT pad is directly connected to the FC ground plane.',
-      fixHint: 'Ensure VBAT only connects to ESC VBAT/BAT+, and GND only connects to ESC GND/BAT-.',
+      title: `${fcProfile.shortName} Power Short (${padLabel('fc:vbat')} to GND)`,
+      detail: `FC ${padLabel('fc:vbat')} pad is directly connected to the FC ground plane.`,
+      fixHint: `Ensure FC ${padLabel('fc:vbat')} only connects to ESC VBAT/BAT+, and GND only connects to ESC GND/BAT-.`,
       affectedPadIds: ['fc:vbat', 'fc:gnd'],
       affectedWireIds: findWiresInNet(wires, uf, 'fc:vbat'),
       affectedComponents: ['fc'],
@@ -247,11 +266,25 @@ export function simulateCircuit(
       id: 'short:fc_5v_gnd',
       code: 'SHORT_CIRCUIT',
       severity: 'critical',
-      title: '5V BEC Rail Shorted to Ground',
-      detail: 'The FC 5V regulated supply is shorted directly to GND, overloading the onboard BEC regulator.',
-      fixHint: 'Check 5V and GND wires going to ELRS and GPS for accidental bridges.',
+      title: '5V / 4V5 BEC Rail Shorted to Ground',
+      detail: 'The FC regulated 5V/4V5 supply is shorted directly to GND, overloading the onboard BEC regulator.',
+      fixHint: 'Check 5V/4V5 and GND wires going to ELRS and GPS for accidental bridges.',
       affectedPadIds: ['fc:5v_u1', 'fc:5v_u2', 'fc:gnd'],
       affectedWireIds: findWiresInNet(wires, uf, 'fc:5v_u1'),
+      affectedComponents: ['fc'],
+    });
+  }
+
+  if (uf.connected('fc:9v', 'fc:gnd')) {
+    pushFault({
+      id: 'short:fc_9v_gnd',
+      code: 'SHORT_CIRCUIT',
+      severity: 'critical',
+      title: '9V VTX BEC Rail Shorted to Ground',
+      detail: 'The onboard 9V VTX regulator output is shorted directly to GND.',
+      fixHint: 'Cut the wire connecting FC 9V to GND.',
+      affectedPadIds: ['fc:9v', 'fc:gnd'],
+      affectedWireIds: findWiresInNet(wires, uf, 'fc:9v'),
       affectedComponents: ['fc'],
     });
   }
@@ -289,8 +322,8 @@ export function simulateCircuit(
       code: 'REVERSE_POLARITY',
       severity: 'critical',
       title: 'Reverse Polarity Between ESC and FC',
-      detail: 'ESC VBAT is wired to FC GND or ESC GND is wired to FC VBAT.',
-      fixHint: 'Connect ESC VBAT → FC VBAT (Red) and ESC GND → FC GND (Black).',
+      detail: `ESC VBAT is wired to FC GND or ESC GND is wired to FC ${padLabel('fc:vbat')}.`,
+      fixHint: `Connect ESC VBAT → FC ${padLabel('fc:vbat')} (Red) and ESC GND → FC GND (Black).`,
       affectedPadIds: ['esc:vbat_out', 'esc:gnd_out', 'fc:vbat', 'fc:gnd'],
       affectedWireIds: findWiresTouchingPads(
         wires,
@@ -300,41 +333,71 @@ export function simulateCircuit(
     });
   }
 
-  // Peripheral polarity (ELRS & GPS)
-  checkPeripheralPolarity(wires, uf, 'elrs', 'ELRS Receiver', 'elrs:5v', 'elrs:gnd', pushFault);
-  checkPeripheralPolarity(wires, uf, 'gps', 'M10 GPS Module', 'gps:5v', 'gps:gnd', pushFault);
+  checkPeripheralPolarity(wires, uf, 'elrs', 'ELRS Receiver', 'elrs:5v', 'elrs:gnd', padLabel('fc:5v_u1'), pushFault);
+  checkPeripheralPolarity(wires, uf, 'gps', 'M10 GPS Module', 'gps:5v', 'gps:gnd', padLabel('fc:5v_u2'), pushFault);
 
-  // 3. Overvoltage Checks (16.8V VBAT routed to 5V or 3.3V/5V logic pads)
+  // 3. Overvoltage Checks (16.8V VBAT OR 9V VTX BEC routed to 5V/logic pads)
   const highVoltagePads = ['battery:pos', 'esc:bat_pos', 'esc:vbat_out', 'fc:vbat'];
   const highVoltageRoots = new Set(highVoltagePads.map((id) => uf.find(id)));
+  const rail9vRoot = uf.find('fc:9v');
   const batPosRoot = uf.find('battery:pos');
 
   for (const pad of ALL_PADS) {
-    if (pad.maxVoltage < BATTERY_FULL_VOLTS) {
-      const padRoot = uf.find(pad.id);
-      if (highVoltageRoots.has(padRoot)) {
-        const isLiveBat = padRoot === batPosRoot;
-        pushFault({
-          id: `overvoltage:${pad.id}`,
-          code: 'OVERVOLTAGE',
-          severity: 'critical',
-          title: `Overvoltage on ${pad.componentId.toUpperCase()} ${pad.label} (${BATTERY_FULL_VOLTS}V → ${pad.maxVoltage}V max)`,
-          detail: `${pad.componentId.toUpperCase()} pad ${pad.label} is rated for max ${pad.maxVoltage}V, but it is connected to the 4S VBAT rail (${BATTERY_FULL_VOLTS}V)${isLiveBat ? ' — instant magic smoke!' : '.'}`,
-          fixHint: `Disconnect ${pad.label} from VBAT/BAT+ and route it to a regulated 5V or matching logic pad.`,
-          affectedPadIds: [pad.id],
-          affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id])),
-          affectedComponents: [pad.componentId],
-        });
-      }
+    const padRoot = uf.find(pad.id);
+    if (pad.maxVoltage < BATTERY_FULL_VOLTS && highVoltageRoots.has(padRoot)) {
+      const isLiveBat = padRoot === batPosRoot;
+      pushFault({
+        id: `overvoltage:${pad.id}`,
+        code: 'OVERVOLTAGE',
+        severity: 'critical',
+        title: `Overvoltage on ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} (${BATTERY_FULL_VOLTS}V → ${pad.maxVoltage}V max)`,
+        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for max ${pad.maxVoltage}V, but it is connected to the 4S VBAT rail (${BATTERY_FULL_VOLTS}V)${isLiveBat ? ' — instant magic smoke!' : '.'}`,
+        fixHint: `Disconnect ${padLabel(pad.id)} from VBAT/BAT+ and route it to a regulated 5V/4V5 or matching logic pad.`,
+        affectedPadIds: [pad.id],
+        affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id])),
+        affectedComponents: [pad.componentId],
+      });
+    } else if (pad.id !== 'fc:9v' && pad.maxVoltage < BEC_9V_VOLTS && padRoot === rail9vRoot) {
+      pushFault({
+        id: `overvoltage9v:${pad.id}`,
+        code: 'OVERVOLTAGE',
+        severity: 'critical',
+        title: `9V VTX Rail Overvoltage on ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} (${BEC_9V_VOLTS}V → ${pad.maxVoltage}V max)`,
+        detail: `${pad.componentId.toUpperCase()} pad ${padLabel(pad.id)} is rated for 5V max, but it is wired to the 9V VTX BEC pad — this destroys 5V GPS & ELRS boards!`,
+        fixHint: `Move ${pad.componentId.toUpperCase()} ${padLabel(pad.id)} off the 9V VTX pad and onto the regulated ${pad.componentId === 'gps' ? padLabel('fc:5v_u2') : padLabel('fc:5v_u1')} pad.`,
+        affectedPadIds: [pad.id, 'fc:9v'],
+        affectedWireIds: findWiresTouchingPads(wires, new Set([pad.id, 'fc:9v'])),
+        affectedComponents: [pad.componentId],
+      });
     }
   }
 
   // 4. UART Crossover Checks (TX must go to RX; RX must go to TX)
-  checkUartPair(wires, uf, 'fc:tx1', 'fc:rx1', 'elrs:tx', 'elrs:rx', 'elrs', 'ELRS (UART1)', pushFault);
-  checkUartPair(wires, uf, 'fc:tx2', 'fc:rx2', 'gps:tx', 'gps:rx', 'gps', 'GPS (UART2)', pushFault);
-
-  // Also flag cross-UART mixups (e.g. ELRS wired to UART2 pads when GPS is expected, or TX1->TX2)
-  checkGenericTxTxRxRx(wires, uf, pushFault);
+  checkUartPair(
+    wires,
+    uf,
+    'fc:tx1',
+    'fc:rx1',
+    'elrs:tx',
+    'elrs:rx',
+    'elrs',
+    `ELRS (${fcProfile.elrsUartLabel})`,
+    padLabel,
+    pushFault,
+  );
+  checkUartPair(
+    wires,
+    uf,
+    'fc:tx2',
+    'fc:rx2',
+    'gps:tx',
+    'gps:rx',
+    'gps',
+    `GPS (${fcProfile.gpsUartLabel})`,
+    padLabel,
+    pushFault,
+  );
+  checkGenericTxTxRxRx(wires, uf, padLabel, pushFault);
 
   // 5. I2C Compass Checks (Straight-through: SDA->SDA, SCL->SCL)
   if (uf.connected('fc:sda', 'gps:scl') || uf.connected('fc:scl', 'gps:sda')) {
@@ -362,9 +425,9 @@ export function simulateCircuit(
           id: `signal:mismatch_m${m}_s${other}`,
           code: 'SIGNAL_MISMATCH',
           severity: 'warning',
-          title: `Motor Signal Mismatch (FC M${m} → ESC S${other})`,
-          detail: `FC motor output M${m} is wired to ESC signal input S${other}. On takeoff, the quad will flip violently (death roll).`,
-          fixHint: `Match Betaflight motor channels 1-to-1: wire FC M${m} → ESC S${m}.`,
+          title: `Motor Signal Mismatch (FC ${padLabel(fcSigId)} → ESC S${other})`,
+          detail: `FC motor output ${padLabel(fcSigId)} is wired to ESC signal input S${other}. On takeoff, the quad will flip violently.`,
+          fixHint: `Match channels 1-to-1: wire FC ${padLabel(fcSigId)} → ESC S${m}.`,
           affectedPadIds: [fcSigId, wrongEscSig],
           affectedWireIds: findWiresTouchingPads(wires, new Set([fcSigId, wrongEscSig])),
           affectedComponents: ['fc', 'esc'],
@@ -388,7 +451,6 @@ export function simulateCircuit(
     const escBankPads = [`esc:m${m}_a`, `esc:m${m}_b`, `esc:m${m}_c`];
     let motorFaulted = false;
 
-    // Check if any motor phase is shorted to power/ground
     for (const mp of motorPads) {
       if (uf.connected(mp, 'esc:bat_pos') || uf.connected(mp, 'esc:bat_neg') || uf.connected(mp, 'fc:gnd')) {
         motorFaulted = true;
@@ -406,7 +468,6 @@ export function simulateCircuit(
       }
     }
 
-    // Check if two phases of the same motor are shorted together
     const phaseRoots = new Set(motorPads.map((p) => uf.find(p)));
     if (phaseRoots.size < 3) {
       motorFaulted = true;
@@ -423,7 +484,6 @@ export function simulateCircuit(
       });
     }
 
-    // Check if motor phase is wired to a different motor's ESC bank
     for (const mp of motorPads) {
       const members = uf.getNetMembers(mp);
       for (const memberId of members) {
@@ -450,7 +510,6 @@ export function simulateCircuit(
       }
     }
 
-    // Count distinct valid phase connections to this motor's ESC bank (order A/B/C may be permuted in real 3-phase motors!)
     const matchedEscPads = new Set<string>();
     for (const mp of motorPads) {
       for (const ep of escBankPads) {
@@ -466,7 +525,7 @@ export function simulateCircuit(
         code: 'MOTOR_PHASE_ERROR',
         severity: 'warning',
         title: `Motor ${m} Incomplete (${phasesConnected}/3 Phases Wired)`,
-        detail: `A brushless 3-phase motor needs all 3 phase wires connected to ESC M${m}A/B/C; with missing phases it will only stutter and overheat.`,
+        detail: `A brushless 3-phase motor needs all 3 phase wires connected to ESC M${m}A/B/C; with missing phases it will stutter and overheat.`,
         fixHint: `Connect the remaining ${3 - phasesConnected} phase wire(s) on Motor ${m}.`,
         affectedPadIds: [...motorPads, ...escBankPads],
         affectedWireIds: findWiresTouchingPads(wires, new Set(motorPads)),
@@ -484,16 +543,15 @@ export function simulateCircuit(
       phasesConnected,
       signalConnected,
       expectedDirection: expectedDirs[m],
-      spinning: false, // set after power & fault evaluation
+      spinning: false,
       faulted: motorFaulted,
     });
   }
 
-  // 8. Missing Ground Return Warnings (floating peripherals or FC)
+  // 8. Missing Ground Return Warnings
   const batteryPosOnEsc = uf.connected('battery:pos', 'esc:bat_pos');
   const batteryNegOnEsc = uf.connected('battery:neg', 'esc:bat_neg');
   const batteryAttached = batteryPosOnEsc && batteryNegOnEsc;
-
   const hasCriticalFault = faults.some((f) => f.severity === 'critical');
 
   if (uf.connected('esc:vbat_out', 'fc:vbat') && !uf.connected('esc:gnd_out', 'fc:gnd')) {
@@ -502,7 +560,7 @@ export function simulateCircuit(
       code: 'MISSING_GROUND',
       severity: 'warning',
       title: 'Flight Controller Missing Ground Reference',
-      detail: 'FC VBAT is connected, but FC GND is not connected to ESC GND/BAT-. No current return path exists.',
+      detail: `FC ${padLabel('fc:vbat')} is connected, but FC GND is not connected to ESC GND/BAT-. No current return path exists.`,
       fixHint: 'Connect ESC GND → FC GND (Black wire).',
       affectedPadIds: ['esc:gnd_out', 'fc:gnd'],
       affectedWireIds: [],
@@ -519,8 +577,8 @@ export function simulateCircuit(
       code: 'MISSING_GROUND',
       severity: 'warning',
       title: 'ELRS Receiver Missing Ground Wire',
-      detail: 'ELRS has 5V or UART wires connected, but no GND return to the Flight Controller.',
-      fixHint: 'Connect FC UART1 GND → ELRS GND (Black wire).',
+      detail: 'ELRS has power or UART wires connected, but no GND return to the Flight Controller.',
+      fixHint: 'Connect FC GND → ELRS GND (Black wire).',
       affectedPadIds: ['fc:gnd_u1', 'elrs:gnd'],
       affectedWireIds: [],
       affectedComponents: ['elrs'],
@@ -536,8 +594,8 @@ export function simulateCircuit(
       code: 'MISSING_GROUND',
       severity: 'warning',
       title: 'GPS Module Missing Ground Wire',
-      detail: 'GPS has 5V or UART/I2C wires connected, but no GND return to the Flight Controller.',
-      fixHint: 'Connect FC UART2 GND → GPS GND (Black wire).',
+      detail: 'GPS has power or UART/I2C wires connected, but no GND return to the Flight Controller.',
+      fixHint: 'Connect FC GND → GPS GND (Black wire).',
       affectedPadIds: ['fc:gnd_u2', 'gps:gnd'],
       affectedWireIds: [],
       affectedComponents: ['gps'],
@@ -589,7 +647,6 @@ export function simulateCircuit(
     compassLinked &&
     faults.length === 0;
 
-  // Compute damaged components & highlighted fault wires/pads
   const damagedSet = new Set<ComponentId>();
   const faultWireSet = new Set<string>();
   const faultPadSet = new Set<string>();
@@ -602,15 +659,14 @@ export function simulateCircuit(
     }
   }
 
-  // Realistic bench current estimation (Amps)
   let estimatedCurrentAmps = 0;
   if (powered) {
     if (smokeStopperTripped) {
-      estimatedCurrentAmps = 1.0; // Smoke stopper clamps at 1A trip threshold
+      estimatedCurrentAmps = 1.0;
     } else if (magicSmoke) {
-      estimatedCurrentAmps = 48.5; // Short-circuit surge
+      estimatedCurrentAmps = 48.5;
     } else if (escPowered) {
-      estimatedCurrentAmps = 0.18; // ESC idle
+      estimatedCurrentAmps = 0.18;
       if (fcPowered) estimatedCurrentAmps += 0.22;
       if (elrsPowered) estimatedCurrentAmps += 0.08;
       if (gpsPowered) estimatedCurrentAmps += 0.09;
@@ -654,6 +710,7 @@ function checkPeripheralPolarity(
   displayName: string,
   pad5vId: string,
   padGndId: string,
+  fcPowerLabel: string,
   pushFault: (fault: DiagnosticFault) => void,
 ): void {
   const swapped5vToGnd = uf.connected(pad5vId, 'fc:gnd') || uf.connected(pad5vId, 'esc:bat_neg');
@@ -667,7 +724,7 @@ function checkPeripheralPolarity(
       severity: 'critical',
       title: `Reverse Power Polarity on ${displayName}`,
       detail: `${displayName} 5V and GND are crossed or wired to opposite rails. Reversing 5V/GND fries the receiver/GPS LDO chip.`,
-      fixHint: `Wire FC 5V (Red) → ${displayName} 5V, and FC GND (Black) → ${displayName} GND.`,
+      fixHint: `Wire FC ${fcPowerLabel} (Red) → ${displayName} 5V, and FC GND (Black) → ${displayName} GND.`,
       affectedPadIds: [pad5vId, padGndId],
       affectedWireIds: findWiresTouchingPads(wires, new Set([pad5vId, padGndId])),
       affectedComponents: [componentId],
@@ -684,6 +741,7 @@ function checkUartPair(
   devRx: string,
   componentId: ComponentId,
   label: string,
+  padLabel: (id: string) => string,
   pushFault: (fault: DiagnosticFault) => void,
 ): void {
   if (uf.connected(fcTx, devTx)) {
@@ -691,9 +749,9 @@ function checkUartPair(
       id: `uart:tx_tx_${componentId}`,
       code: 'UART_CROSSOVER_ERROR',
       severity: 'warning',
-      title: `${label}: TX Wired to TX`,
-      detail: `Both ${PAD_BY_ID[fcTx].label} and ${componentId.toUpperCase()} TX are transmitters — neither is listening.`,
-      fixHint: `Cross UART lines: wire ${PAD_BY_ID[fcTx].label} → ${componentId.toUpperCase()} RX, and ${PAD_BY_ID[fcRx].label} → ${componentId.toUpperCase()} TX.`,
+      title: `${label}: ${padLabel(fcTx)} Wired to TX`,
+      detail: `Both ${padLabel(fcTx)} and ${componentId.toUpperCase()} TX are transmitters — neither is listening.`,
+      fixHint: `Cross UART lines: wire ${padLabel(fcTx)} → ${componentId.toUpperCase()} RX, and ${padLabel(fcRx)} → ${componentId.toUpperCase()} TX.`,
       affectedPadIds: [fcTx, devTx],
       affectedWireIds: findWiresTouchingPads(wires, new Set([fcTx, devTx])),
       affectedComponents: ['fc', componentId],
@@ -705,9 +763,9 @@ function checkUartPair(
       id: `uart:rx_rx_${componentId}`,
       code: 'UART_CROSSOVER_ERROR',
       severity: 'warning',
-      title: `${label}: RX Wired to RX`,
-      detail: `Both ${PAD_BY_ID[fcRx].label} and ${componentId.toUpperCase()} RX are receivers — no serial data can flow.`,
-      fixHint: `Cross UART lines: wire ${PAD_BY_ID[fcRx].label} → ${componentId.toUpperCase()} TX, and ${PAD_BY_ID[fcTx].label} → ${componentId.toUpperCase()} RX.`,
+      title: `${label}: ${padLabel(fcRx)} Wired to RX`,
+      detail: `Both ${padLabel(fcRx)} and ${componentId.toUpperCase()} RX are receivers — no serial data can flow.`,
+      fixHint: `Cross UART lines: wire ${padLabel(fcRx)} → ${componentId.toUpperCase()} TX, and ${padLabel(fcTx)} → ${componentId.toUpperCase()} RX.`,
       affectedPadIds: [fcRx, devRx],
       affectedWireIds: findWiresTouchingPads(wires, new Set([fcRx, devRx])),
       affectedComponents: ['fc', componentId],
@@ -718,6 +776,7 @@ function checkUartPair(
 function checkGenericTxTxRxRx(
   wires: Wire[],
   uf: NetUnionFind,
+  padLabel: (id: string) => string,
   pushFault: (fault: DiagnosticFault) => void,
 ): void {
   const txPads: PadDef[] = ALL_PADS.filter((p) => p.role === 'UART_TX');
@@ -727,12 +786,12 @@ function checkGenericTxTxRxRx(
     for (let j = i + 1; j < txPads.length; j++) {
       if (uf.connected(txPads[i].id, txPads[j].id)) {
         const key = [txPads[i].componentId, txPads[j].componentId].sort().join('_');
-        if (key === 'elrs_fc' || key === 'fc_gps') continue; // Already handled with specific hint
+        if (key === 'elrs_fc' || key === 'fc_gps') continue;
         pushFault({
           id: `uart:tx_conflict_${txPads[i].id}_${txPads[j].id}`,
           code: 'UART_CROSSOVER_ERROR',
           severity: 'warning',
-          title: `UART TX Conflict (${txPads[i].label} ↔ ${txPads[j].label})`,
+          title: `UART TX Conflict (${padLabel(txPads[i].id)} ↔ ${padLabel(txPads[j].id)})`,
           detail: 'Two UART transmitter pads are connected together on the same net.',
           fixHint: 'Connect each UART TX pad only to a matching peripheral RX pad.',
           affectedPadIds: [txPads[i].id, txPads[j].id],
@@ -752,7 +811,7 @@ function checkGenericTxTxRxRx(
           id: `uart:rx_conflict_${rxPads[i].id}_${rxPads[j].id}`,
           code: 'UART_CROSSOVER_ERROR',
           severity: 'warning',
-          title: `UART RX Conflict (${rxPads[i].label} ↔ ${rxPads[j].label})`,
+          title: `UART RX Conflict (${padLabel(rxPads[i].id)} ↔ ${padLabel(rxPads[j].id)})`,
           detail: 'Two UART receiver pads are connected together with no transmitter.',
           fixHint: 'Connect each UART RX pad only to a matching TX pad.',
           affectedPadIds: [rxPads[i].id, rxPads[j].id],

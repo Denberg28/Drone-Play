@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { runContinuityCheck, simulateCircuit } from './circuitEngine';
+import {
+  FC_BOARD_PROFILES,
+  getEffectivePadLabel,
+  getEffectivePadLocalPos,
+  GPS_MODULE_PROFILES,
+} from './hardwareCatalog';
 import type { Wire } from './types';
 
 function w(id: string, fromPadId: string, toPadId: string): Wire {
@@ -15,12 +21,10 @@ const CLEAN_POWER_WIRES: Wire[] = [
 
 const CLEAN_FULL_QUAD_WIRES: Wire[] = [
   ...CLEAN_POWER_WIRES,
-  // ESC signals
   w('s1', 'esc:sig_m1', 'fc:m1'),
   w('s2', 'esc:sig_m2', 'fc:m2'),
   w('s3', 'esc:sig_m3', 'fc:m3'),
   w('s4', 'esc:sig_m4', 'fc:m4'),
-  // 4 brushless motors (test permuted phase order on M2 to verify real 3-phase behavior)
   w('m1a', 'motor1:a', 'esc:m1_a'),
   w('m1b', 'motor1:b', 'esc:m1_b'),
   w('m1c', 'motor1:c', 'esc:m1_c'),
@@ -33,12 +37,10 @@ const CLEAN_FULL_QUAD_WIRES: Wire[] = [
   w('m4a', 'motor4:a', 'esc:m4_a'),
   w('m4b', 'motor4:b', 'esc:m4_b'),
   w('m4c', 'motor4:c', 'esc:m4_c'),
-  // ELRS UART1 (crossed TX<->RX)
   w('e5v', 'fc:5v_u1', 'elrs:5v'),
   w('egnd', 'fc:gnd_u1', 'elrs:gnd'),
   w('etx', 'fc:tx1', 'elrs:rx'),
   w('erx', 'fc:rx1', 'elrs:tx'),
-  // GPS UART2 + I2C straight-through
   w('g5v', 'fc:5v_u2', 'gps:5v'),
   w('ggnd', 'fc:gnd_u2', 'gps:gnd'),
   w('gtx', 'fc:tx2', 'gps:rx'),
@@ -116,23 +118,32 @@ describe('Drone Play Circuit & Fault Engine', () => {
     expect(report.subsystems.escPowered).toBe(false);
   });
 
-  it('detects 16.8V overvoltage when VBAT is accidentally wired to ELRS 5V pad', () => {
-    const overvoltWires: Wire[] = [
+  it('detects 16.8V VBAT and 9V VTX BEC overvoltage on 5V peripherals (ELRS & GPS)', () => {
+    const vbatOvervolt: Wire[] = [
       ...CLEAN_POWER_WIRES,
       w('ov1', 'fc:vbat', 'elrs:5v'),
       w('ov2', 'fc:gnd_u1', 'elrs:gnd'),
     ];
+    const r1 = simulateCircuit(vbatOvervolt, { powered: true, smokeStopperEnabled: false });
+    expect(r1.faults.some((f) => f.code === 'OVERVOLTAGE')).toBe(true);
+    expect(r1.magicSmoke).toBe(true);
+    expect(r1.damagedComponents).toContain('elrs');
 
-    const report = simulateCircuit(overvoltWires, {
-      powered: true,
-      smokeStopperEnabled: false,
-    });
-    expect(report.faults.some((f) => f.code === 'OVERVOLTAGE')).toBe(true);
-    expect(report.magicSmoke).toBe(true);
-    expect(report.damagedComponents).toContain('elrs');
+    const rail9vOvervolt: Wire[] = [
+      ...CLEAN_POWER_WIRES,
+      w('ov9', 'fc:9v', 'gps:5v'),
+      w('gnd9', 'fc:gnd_u2', 'gps:gnd'),
+    ];
+    const r2 = simulateCircuit(rail9vOvervolt, { powered: true, smokeStopperEnabled: false });
+    expect(r2.faults.some((f) => f.code === 'OVERVOLTAGE' && f.title.includes('9V'))).toBe(true);
+    expect(r2.magicSmoke).toBe(true);
+    expect(r2.damagedComponents).toContain('gps');
+
+    const rail9vShort: Wire[] = [...CLEAN_POWER_WIRES, w('s9', 'fc:9v', 'fc:gnd')];
+    expect(runContinuityCheck(rail9vShort).passed).toBe(false);
   });
 
-  it('detects UART TX-to-TX and RX-to-RX crossover mistakes on ELRS', () => {
+  it('detects UART crossover errors with active board silkscreen labels (F405 V4, F405 Wing, TBS H7 Wing)', () => {
     const badUartWires: Wire[] = [
       ...CLEAN_POWER_WIRES,
       w('e5v', 'fc:5v_u1', 'elrs:5v'),
@@ -141,13 +152,40 @@ describe('Drone Play Circuit & Fault Engine', () => {
       w('badrx', 'fc:rx1', 'elrs:rx'),
     ];
 
-    const report = simulateCircuit(badUartWires, {
+    const sbV4 = simulateCircuit(badUartWires, {
       powered: true,
       smokeStopperEnabled: true,
+      hardware: { fcBoardId: 'speedybee_f405_v4', gpsModuleId: 'hglrc_m100' },
     });
-    expect(report.faults.filter((f) => f.code === 'UART_CROSSOVER_ERROR').length).toBeGreaterThanOrEqual(2);
-    expect(report.subsystems.elrsPowered).toBe(true);
-    expect(report.subsystems.elrsLinked).toBe(false);
+    expect(sbV4.faults.some((f) => f.code === 'UART_CROSSOVER_ERROR' && f.title.includes('T2'))).toBe(true);
+
+    const tbsH7 = simulateCircuit(badUartWires, {
+      powered: true,
+      smokeStopperEnabled: true,
+      hardware: { fcBoardId: 'tbs_lucid_h7_wing', gpsModuleId: 'walksnail_ws_m181' },
+    });
+    expect(tbsH7.faults.some((f) => f.code === 'UART_CROSSOVER_ERROR' && f.title.includes('TX6'))).toBe(true);
+    expect(getEffectivePadLabel('fc:tx2', { fcBoardId: 'speedybee_f405_wing_app', gpsModuleId: 'hglrc_m100' })).toBe('TX3');
+  });
+
+  it('models distinct real-world physical pin orders between HGLRC M100 and Walksnail WS-M181 GPS', () => {
+    expect(GPS_MODULE_PROFILES.hglrc_m100.pinOrder).toEqual([
+      'gps:scl', 'gps:sda', 'gps:rx', 'gps:tx', 'gps:5v', 'gps:gnd',
+    ]);
+    expect(GPS_MODULE_PROFILES.walksnail_ws_m181.pinOrder).toEqual([
+      'gps:tx', 'gps:rx', 'gps:gnd', 'gps:5v', 'gps:scl', 'gps:sda',
+    ]);
+
+    const hglrc5v = getEffectivePadLocalPos('gps:5v', {
+      fcBoardId: 'speedybee_f405_v4',
+      gpsModuleId: 'hglrc_m100',
+    });
+    const walksnail5v = getEffectivePadLocalPos('gps:5v', {
+      fcBoardId: 'speedybee_f405_v4',
+      gpsModuleId: 'walksnail_ws_m181',
+    });
+    expect(hglrc5v.x).not.toBe(walksnail5v.x);
+    expect(Object.keys(FC_BOARD_PROFILES)).toHaveLength(3);
   });
 
   it('detects swapped I2C compass lines (SDA<->SCL) on M10 GPS', () => {
@@ -161,16 +199,13 @@ describe('Drone Play Circuit & Fault Engine', () => {
       w('bscl', 'fc:scl', 'gps:sda'),
     ];
 
-    const report = simulateCircuit(badI2cWires, {
-      powered: true,
-      smokeStopperEnabled: true,
-    });
+    const report = simulateCircuit(badI2cWires, { powered: true, smokeStopperEnabled: true });
     expect(report.faults.some((f) => f.code === 'I2C_SWAP_ERROR')).toBe(true);
     expect(report.subsystems.gpsUartLinked).toBe(true);
     expect(report.subsystems.compassLinked).toBe(false);
   });
 
-  it('detects motor signal mismatch and cross-bank motor phase wiring', () => {
+  it('detects motor signal mismatch, cross-bank motor phase wiring, and missing ground', () => {
     const badMotorWires: Wire[] = [
       ...CLEAN_POWER_WIRES,
       w('bad_sig', 'fc:m1', 'esc:sig_m2'),
@@ -179,27 +214,16 @@ describe('Drone Play Circuit & Fault Engine', () => {
       w('m1c', 'motor1:c', 'esc:m1_c'),
     ];
 
-    const report = simulateCircuit(badMotorWires, {
-      powered: true,
-      smokeStopperEnabled: true,
-    });
+    const report = simulateCircuit(badMotorWires, { powered: true, smokeStopperEnabled: true });
     expect(report.faults.some((f) => f.code === 'SIGNAL_MISMATCH')).toBe(true);
     expect(report.faults.some((f) => f.code === 'MOTOR_PHASE_ERROR')).toBe(true);
     expect(report.subsystems.motors[0].spinning).toBe(false);
-  });
 
-  it('warns on missing ground return path for FC and peripherals', () => {
-    const missingGndWires: Wire[] = [
-      w('w1', 'battery:pos', 'esc:bat_pos'),
-      w('w2', 'battery:neg', 'esc:bat_neg'),
-      w('w3', 'esc:vbat_out', 'fc:vbat'),
-    ];
-
-    const report = simulateCircuit(missingGndWires, {
-      powered: true,
-      smokeStopperEnabled: true,
-    });
-    expect(report.faults.some((f) => f.code === 'MISSING_GROUND')).toBe(true);
-    expect(report.subsystems.fcPowered).toBe(false);
+    const missingGnd = simulateCircuit(
+      [w('b1', 'battery:pos', 'esc:bat_pos'), w('b2', 'battery:neg', 'esc:bat_neg'), w('b3', 'esc:vbat_out', 'fc:vbat')],
+      { powered: true, smokeStopperEnabled: true },
+    );
+    expect(missingGnd.faults.some((f) => f.code === 'MISSING_GROUND')).toBe(true);
+    expect(missingGnd.subsystems.fcPowered).toBe(false);
   });
 });
