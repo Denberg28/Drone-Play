@@ -46,7 +46,7 @@ interface PadVisual {
   metalMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
   hitMesh: THREE.Mesh;
-  labelSprite: THREE.Sprite;
+  labelMesh: THREE.Mesh;
 }
 
 interface WireVisual {
@@ -125,8 +125,8 @@ export class DroneWorkbench3D {
     this.callbacks = callbacks;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0f1318');
-    this.scene.fog = new THREE.Fog('#0f1318', 28, 56);
+    this.scene.background = new THREE.Color('#dfe5ec');
+    this.scene.fog = new THREE.Fog('#dfe5ec', 34, 64);
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 320);
@@ -143,7 +143,7 @@ export class DroneWorkbench3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.25;
+    this.renderer.toneMappingExposure = 1.15;
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -155,7 +155,7 @@ export class DroneWorkbench3D {
     this.applyResponsiveCameraPreset('iso');
 
     this.setupLighting();
-    this.buildWorkbenchSurface('#161c24');
+    this.buildWorkbenchSurface('#e6ebf0');
     this.buildCarbonFrame();
     this.buildAllHardwareComponents();
     this.scene.add(this.wiresGroup);
@@ -177,7 +177,7 @@ export class DroneWorkbench3D {
   private applyResponsiveCameraPreset(preset: 'iso' | 'top'): void {
     const portrait = this.isPortraitViewport();
     if (preset === 'top') {
-      this.camera.position.set(0, portrait ? 25.5 : 22.0, 0.8);
+      this.camera.position.set(0, portrait ? 26.5 : 23.0, 0.6);
       if (this.controls) {
         this.controls.target.set(0, 0.2, 0.1);
         this.controls.update();
@@ -185,15 +185,14 @@ export class DroneWorkbench3D {
       return;
     }
 
-    // Pull slightly higher/back in portrait so Top GPS -> FC -> Mid ESC + 4 Motors -> Bottom LiPo all frame cleanly
     if (portrait) {
-      this.camera.position.set(0, 21.8, 13.8);
+      this.camera.position.set(0, 22.5, 13.8);
       if (this.controls) {
-        this.controls.target.set(0, 0.2, 0.4);
+        this.controls.target.set(0, 0.2, 0.3);
         this.controls.update();
       }
     } else {
-      this.camera.position.set(0.4, 17.8, 13.5);
+      this.camera.position.set(0.4, 18.2, 13.5);
       if (this.controls) {
         this.controls.target.set(0.4, 0.2, 0.1);
         this.controls.update();
@@ -201,12 +200,12 @@ export class DroneWorkbench3D {
     }
   }
 
-  /* 3D — Studio ESD Workbench Lighting */
+  /* 3D — Clean Bright Drafting Studio Lighting */
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight('#e2efff', '#273244', 1.45);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#cbd5e1', 1.55);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight('#fff8ed', 2.0);
+    const key = new THREE.DirectionalLight('#ffffff', 1.65);
     key.position.set(8, 18, 10);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -220,7 +219,7 @@ export class DroneWorkbench3D {
     key.shadow.bias = -0.0005;
     this.scene.add(key);
 
-    const rim = new THREE.DirectionalLight('#93c5fd', 0.85);
+    const rim = new THREE.DirectionalLight('#e2e8f0', 0.65);
     rim.position.set(-10, 9, -8);
     this.scene.add(rim);
   }
@@ -234,45 +233,32 @@ export class DroneWorkbench3D {
     ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, 1024, 1024);
 
-    // Subtle silicone mat micro-grain
-    ctx.fillStyle = 'rgba(255,255,255,0.02)';
-    for (let i = 0; i < 1800; i++) {
-      const x = (i * 197) % 1024;
-      const y = (i * 353) % 1024;
-      ctx.fillRect(x, y, 2, 2);
-    }
+    const isDark = baseHex.toLowerCase().startsWith('#1');
+    const gridStroke = isDark ? 'rgba(226, 232, 240, 0.08)' : 'rgba(100, 116, 139, 0.18)';
+    const borderStroke = isDark ? 'rgba(226, 232, 240, 0.2)' : 'rgba(33, 115, 70, 0.45)';
+    const labelColor = isDark ? 'rgba(226, 232, 240, 0.45)' : 'rgba(33, 115, 70, 0.72)';
 
-    // Perimeter ESD bench border & millimeter ruler ticks
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.16)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(42, 42, 940, 940);
-
-    // Subtle routing guide ticks (45°/90° wire alignment reference dots)
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
-    for (let gx = 96; gx <= 928; gx += 64) {
-      for (let gy = 96; gy <= 928; gy += 64) {
-        ctx.fillRect(gx - 1, gy - 1, 3, 3);
-      }
-    }
-
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.2)';
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
-    ctx.font = 'bold 16px monospace';
-    for (let i = 0; i <= 20; i++) {
-      const x = 62 + i * 45;
-      const tickLen = i % 5 === 0 ? 20 : 10;
+    // Crisp Excel-style flat drafting gridlines
+    ctx.strokeStyle = gridStroke;
+    ctx.lineWidth = 1;
+    for (let p = 48; p <= 976; p += 32) {
       ctx.beginPath();
-      ctx.moveTo(x, 982);
-      ctx.lineTo(x, 982 - tickLen);
+      ctx.moveTo(p, 48);
+      ctx.lineTo(p, 976);
       ctx.stroke();
-      if (i % 5 === 0) {
-        ctx.fillText(`${i * 10}`, x - 10, 956);
-      }
+      ctx.beginPath();
+      ctx.moveTo(48, p);
+      ctx.lineTo(976, p);
+      ctx.stroke();
     }
 
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.38)';
-    ctx.font = 'bold 20px sans-serif';
-    ctx.fillText('ESD SAFE · VERTICAL FPV BENCH', 66, 80);
+    ctx.strokeStyle = borderStroke;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(48, 48, 928, 928);
+
+    ctx.fillStyle = labelColor;
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('DRONE PLAY · FPV SCHEMATIC SHEET', 64, 80);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.anisotropy = 4;
@@ -333,8 +319,8 @@ export class DroneWorkbench3D {
       this.frameGroup.add(post);
     }
 
-    const frontMarker = this.createFlatLabelSprite('▲ FRONT', '#f59e0b', 1.6, 0.45);
-    frontMarker.position.set(0, 0.2, -3.1);
+    const frontMarker = this.createFlatSilkscreenPlane('▲ FRONT', '#f59e0b', 1.4, 0.36);
+    frontMarker.position.set(0, 0.17, -2.55);
     this.frameGroup.add(frontMarker);
 
     this.frameGroup.visible = false;
@@ -347,11 +333,13 @@ export class DroneWorkbench3D {
       color: '#f59e0b',
       side: THREE.DoubleSide,
       transparent: true,
+      depthWrite: false,
       opacity: 0,
     });
     this.smokeShieldMesh = new THREE.Mesh(geo, mat);
     this.smokeShieldMesh.rotation.x = -Math.PI / 2;
-    this.smokeShieldMesh.position.set(0, 0.95, 5.4);
+    this.smokeShieldMesh.position.set(0, 0.98, 5.4);
+    this.smokeShieldMesh.visible = false;
     this.scene.add(this.smokeShieldMesh);
   }
 
@@ -423,20 +411,28 @@ export class DroneWorkbench3D {
       group.add(pcb);
 
       const fetMat = new THREE.MeshStandardMaterial({ color: '#272f3b', roughness: 0.35, metalness: 0.45 });
-      for (const side of [-0.78, 0.78]) {
+      for (const side of [-1.05, 1.05]) {
         for (let r = -0.9; r <= 0.9; r += 0.6) {
-          const fet = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.36), fetMat);
+          const fet = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.34), fetMat);
           fet.position.set(side, 0.18, r);
           group.add(fet);
         }
       }
 
+      // Raised center aluminum heatsink plate (zero clipping with MOSFETs!)
+      const heatsink = new THREE.Mesh(
+        new THREE.BoxGeometry(1.55, 0.1, 1.65),
+        new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.35, metalness: 0.6 }),
+      );
+      heatsink.position.set(0, 0.2, -0.1);
+      group.add(heatsink);
+
       const cap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.24, 0.65, 14),
+        new THREE.CylinderGeometry(0.22, 0.22, 0.6, 14),
         new THREE.MeshStandardMaterial({ color: '#0f766e', roughness: 0.35, metalness: 0.5 }),
       );
       cap.rotation.z = Math.PI / 2;
-      cap.position.set(0, 0.32, 1.05);
+      cap.position.set(0, 0.32, 1.08);
       group.add(cap);
 
       const escLedMat = new THREE.MeshStandardMaterial({
@@ -446,11 +442,11 @@ export class DroneWorkbench3D {
       });
       this.statusLeds.set('esc_pwr', escLedMat);
       const led = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.18), escLedMat);
-      led.position.set(0, 0.19, 0.18);
+      led.position.set(0, 0.27, 0.42);
       group.add(led);
 
-      const title = this.createBoardSilkscreen('4-IN-1 ESC 55A', '#cbd5e1', '#141920', 2.2, 0.44);
-      title.position.set(0, 0.195, -0.42);
+      const title = this.createBoardSilkscreen('55A 4-IN-1', '#f8fafc', '#1f2937', 1.48, 0.42);
+      title.position.set(0, 0.275, -0.18);
       group.add(title);
       return;
     }
@@ -465,7 +461,6 @@ export class DroneWorkbench3D {
       pcb.receiveShadow = true;
       group.add(pcb);
 
-      // Signature yellow mounting grommets on SpeedyBee F405 WING APP / gold rings on F405 V4
       const ringColor =
         profile.id === 'speedybee_f405_wing_app'
           ? '#eab308'
@@ -491,35 +486,47 @@ export class DroneWorkbench3D {
         group.add(ring);
       }
 
-      // Brand accent stripe cleanly placed away from pad rows
       const accentMat = new THREE.MeshStandardMaterial({
         color: profile.accentColorHex,
         roughness: 0.35,
         metalness: 0.5,
       });
       const stripe = new THREE.Mesh(
-        new THREE.BoxGeometry(profile.size.x - 1.1, 0.04, 0.08),
+        new THREE.BoxGeometry(profile.size.x - 1.1, 0.04, 0.07),
         accentMat,
       );
-      stripe.position.set(0, profile.size.y / 2 + 0.02, -0.98);
+      stripe.position.set(0, profile.size.y / 2 + 0.02, -1.06);
       group.add(stripe);
 
-      // Central MCU chip (STM32F405 or STM32H743)
+      // Central MCU chip
       const mcuSize = profile.id === 'tbs_lucid_h7_wing' ? 0.96 : 0.8;
       const mcu = new THREE.Mesh(
         new THREE.BoxGeometry(mcuSize, 0.11, mcuSize),
         new THREE.MeshStandardMaterial({ color: '#0f1319', roughness: 0.3, metalness: 0.4 }),
       );
-      mcu.position.set(0, profile.size.y / 2 + 0.055, -0.05);
+      mcu.position.set(0, profile.size.y / 2 + 0.055, -0.15);
       group.add(mcu);
 
-      // Silver MicroSD slot (F405 V4 & F405 WING APP) or USB-C shell on west side
-      const usbc = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, 0.18, 0.44),
-        new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.25, metalness: 0.85 }),
-      );
-      usbc.position.set(-profile.size.x / 2 + 0.34, profile.size.y / 2 + 0.07, -0.05);
-      group.add(usbc);
+      // Schematic-accurate USB-C / MicroSD hardware placement:
+      // SpeedyBee F405 V4 has USB-C on the RIGHT (+X) edge; F405 WING APP has silver MicroSD top-center!
+      const metalPortMat = new THREE.MeshStandardMaterial({
+        color: '#cbd5e1',
+        roughness: 0.25,
+        metalness: 0.85,
+      });
+      if (profile.id === 'speedybee_f405_v4') {
+        const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.2, 0.52), metalPortMat);
+        usbc.position.set(profile.size.x / 2 - 0.28, profile.size.y / 2 + 0.08, -0.15);
+        group.add(usbc);
+      } else if (profile.id === 'speedybee_f405_wing_app') {
+        const sdSlot = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.14, 0.42), metalPortMat);
+        sdSlot.position.set(0.05, profile.size.y / 2 + 0.06, -0.95);
+        group.add(sdSlot);
+      } else {
+        const usbc = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.44), metalPortMat);
+        usbc.position.set(-profile.size.x / 2 + 0.34, profile.size.y / 2 + 0.07, -0.1);
+        group.add(usbc);
+      }
 
       const ledDefs: Array<[string, string, number]> = [
         ['fc_pwr', '#22c55e', -0.42],
@@ -534,7 +541,7 @@ export class DroneWorkbench3D {
         });
         this.statusLeds.set(key, mat);
         const led = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.16), mat);
-        led.position.set(xOff, profile.size.y / 2 + 0.055, 0.52);
+        led.position.set(xOff, profile.size.y / 2 + 0.055, 0.42);
         group.add(led);
       }
 
@@ -542,10 +549,14 @@ export class DroneWorkbench3D {
         profile.pcbSilkscreen,
         profile.accentColorHex,
         profile.pcbColorHex,
-        Math.min(2.9, profile.size.x - 0.85),
-        0.4,
+        Math.min(2.8, profile.size.x - 1.0),
+        0.38,
       );
-      title.position.set(0, profile.size.y / 2 + 0.045, -0.66);
+      title.position.set(
+        0,
+        profile.size.y / 2 + 0.045,
+        profile.id === 'speedybee_f405_wing_app' ? -1.42 : -0.78,
+      );
       group.add(title);
       return;
     }
@@ -688,8 +699,8 @@ export class DroneWorkbench3D {
     group.add(rotor);
     this.motorRotors.set(comp.id, rotor);
 
-    const motorLabel = this.createFlatLabelSprite(comp.shortName, '#f8fafc', 1.55, 0.46);
-    motorLabel.position.set(0, 0.95, 0);
+    const motorLabel = this.createFlatSilkscreenPlane(comp.shortName, '#1f2937', 1.35, 0.36);
+    motorLabel.position.set(0, -0.5, 1.02);
     group.add(motorLabel);
   }
 
@@ -707,7 +718,7 @@ export class DroneWorkbench3D {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 512, 104);
     ctx.fillStyle = fg;
-    ctx.font = 'bold 38px monospace';
+    ctx.font = 'bold 40px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 256, 54);
@@ -718,6 +729,7 @@ export class DroneWorkbench3D {
       new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
+        depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -727,45 +739,87 @@ export class DroneWorkbench3D {
     return plane;
   }
 
-  private createLabelTexture(text: string, fg: string): THREE.CanvasTexture {
+  /* 3D — Authentic Flat Printed PCB Silkscreen Markings
+     Draws crisp transparent-background silkscreen lettering laid flat directly on
+     the PCB surface beside each copper solder pad (never floating in mid-air). */
+  private createSilkscreenTexture(text: string, fg: string): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 96;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
-    ctx.beginPath();
-    ctx.roundRect(8, 12, 240, 72, 16);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
-    ctx.lineWidth = 4;
-    ctx.stroke();
+    ctx.clearRect(0, 0, 256, 96);
 
     ctx.fillStyle = fg;
-    ctx.font = 'bold 44px monospace';
+    ctx.font = 'bold 62px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 128, 50);
 
     const tex = new THREE.CanvasTexture(canvas);
+    tex.anisotropy = 4;
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
-  private createFlatLabelSprite(text: string, fg: string, scaleX = 0.85, scaleY = 0.34): THREE.Sprite {
-    const tex = this.createLabelTexture(text, fg);
-    const mat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
-    const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(scaleX, scaleY, 1);
-    sprite.renderOrder = 20;
-    return sprite;
+  private createFlatSilkscreenPlane(
+    text: string,
+    fg: string,
+    width = 0.56,
+    height = 0.22,
+  ): THREE.Mesh {
+    const tex = this.createSilkscreenTexture(text, fg);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.renderOrder = 10;
+    return plane;
   }
 
-  private getPadLabelColor(pad: PadDef): string {
+  private getPadSilkscreenColor(pad: PadDef): string {
+    // Motor lead tags sit over the light drafting sheet; PCB pads sit over matte-black solder mask
+    if (pad.componentId.startsWith('motor')) return '#1f2937';
     if (pad.role === 'BAT_POS' || pad.role === 'VBAT_IN' || pad.role === 'VBAT_OUT') return '#fca5a5';
-    if (pad.role === 'PWR_9V_OUT') return '#fb923c';
-    if (pad.role === 'GND' || pad.role === 'BAT_NEG') return '#cbd5e1';
+    if (pad.role === 'PWR_9V_OUT') return '#fdba74';
     if (pad.role === 'PWR_5V_OUT' || pad.role === 'PWR_5V_IN') return '#fde047';
+    if (pad.role === 'I2C_SDA' || pad.role === 'I2C_SCL') return '#93c5fd';
     return '#f8fafc';
+  }
+
+  private getPadSilkscreenOffset(pad: PadDef, localPos: Vec3): Vec3 {
+    if (pad.componentId === 'battery') {
+      return { x: 0, y: 0.04, z: 0.34 };
+    }
+    if (pad.componentId.startsWith('motor')) {
+      const sign = localPos.x >= 0 ? -1 : 1;
+      return { x: sign * 0.34, y: 0.03, z: 0 };
+    }
+    if (pad.componentId === 'elrs') {
+      return { x: 0.36, y: 0.03, z: 0 };
+    }
+    if (pad.componentId === 'gps') {
+      return { x: 0, y: 0.03, z: -0.25 };
+    }
+    if (pad.componentId === 'esc') {
+      if (localPos.z <= -1.2) return { x: 0, y: 0.03, z: 0.22 };
+      if (localPos.z >= 1.2 && Math.abs(localPos.x) < 1.2) return { x: 0, y: 0.03, z: -0.34 };
+      if (localPos.x <= -1.4) return { x: 0.35, y: 0.03, z: 0 };
+      if (localPos.x >= 1.4) return { x: -0.35, y: 0.03, z: 0 };
+    }
+    if (pad.componentId === 'fc') {
+      if (localPos.z <= -1.35) return { x: 0, y: 0.03, z: 0.27 };
+      if (localPos.z >= 1.4) return { x: 0, y: 0.03, z: -0.26 };
+      if (localPos.z >= 0.4) return { x: 0, y: 0.03, z: -0.24 };
+      if (localPos.x <= -1.6) return { x: 0.38, y: 0.03, z: 0 };
+      if (localPos.x >= 1.6) return { x: -0.38, y: 0.03, z: 0 };
+    }
+    return { x: 0, y: 0.03, z: -0.25 };
   }
 
   private createPadVisual(pad: PadDef): PadVisual {
@@ -795,23 +849,23 @@ export class DroneWorkbench3D {
       pad.id === 'esc:bat_neg';
     const padRadius = isHeavyPower ? 0.22 : 0.14;
     const metalMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(padRadius, padRadius, 0.08, 16),
+      new THREE.CylinderGeometry(padRadius, padRadius, 0.06, 16),
       metalMat,
     );
     group.add(metalMesh);
 
     const ringMat = new THREE.MeshBasicMaterial({
-      color: '#38bdf8',
+      color: '#217346',
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0,
     });
     const ringMesh = new THREE.Mesh(
-      new THREE.RingGeometry(padRadius + 0.05, padRadius + 0.14, 20),
+      new THREE.RingGeometry(padRadius + 0.04, padRadius + 0.13, 20),
       ringMat,
     );
     ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.y = 0.06;
+    ringMesh.position.y = 0.04;
     group.add(ringMesh);
 
     const hitMesh = new THREE.Mesh(
@@ -822,11 +876,17 @@ export class DroneWorkbench3D {
     group.add(hitMesh);
 
     const label = getEffectivePadLabel(pad.id, this.hardware);
-    const labelSprite = this.createFlatLabelSprite(label, this.getPadLabelColor(pad), 0.7, 0.28);
-    labelSprite.position.set(0, 0.34, 0);
-    group.add(labelSprite);
+    const labelMesh = this.createFlatSilkscreenPlane(
+      label,
+      this.getPadSilkscreenColor(pad),
+      isHeavyPower ? 0.68 : 0.56,
+      0.22,
+    );
+    const off = this.getPadSilkscreenOffset(pad, pos);
+    labelMesh.position.set(off.x, off.y, off.z);
+    group.add(labelMesh);
 
-    return { pad, group, metalMesh, ringMesh, hitMesh, labelSprite };
+    return { pad, group, metalMesh, ringMesh, hitMesh, labelMesh };
   }
 
   /* 3D — Public State Synchronization APIs */
@@ -834,7 +894,6 @@ export class DroneWorkbench3D {
   setHardwareSelection(hardware: HardwareSelection): void {
     this.hardware = { ...hardware };
 
-    // Rebuild FC and GPS board meshes to match the chosen real-world board/module
     for (const compId of ['fc', 'gps'] as ComponentId[]) {
       const parent = this.componentGroups.get(compId);
       const oldBody = this.componentBodyGroups.get(compId);
@@ -846,17 +905,20 @@ export class DroneWorkbench3D {
       this.componentBodyGroups.set(compId, newBody);
     }
 
-    // Update pad positions & silkscreen label sprites for FC and GPS
+    // Update pad positions & flat on-board PCB silkscreen markings for FC and GPS
     for (const pv of this.padVisuals.values()) {
       if (pv.pad.componentId !== 'fc' && pv.pad.componentId !== 'gps') continue;
       const newPos = getEffectivePadLocalPos(pv.pad.id, this.hardware);
       pv.group.position.set(newPos.x, newPos.y, newPos.z);
 
+      const off = this.getPadSilkscreenOffset(pv.pad, newPos);
+      pv.labelMesh.position.set(off.x, off.y, off.z);
+
       const newLabel = getEffectivePadLabel(pv.pad.id, this.hardware);
-      const spriteMat = pv.labelSprite.material as THREE.SpriteMaterial;
-      if (spriteMat.map) spriteMat.map.dispose();
-      spriteMat.map = this.createLabelTexture(newLabel, this.getPadLabelColor(pv.pad));
-      spriteMat.needsUpdate = true;
+      const mat = pv.labelMesh.material as THREE.MeshBasicMaterial;
+      if (mat.map) mat.map.dispose();
+      mat.map = this.createSilkscreenTexture(newLabel, this.getPadSilkscreenColor(pv.pad));
+      mat.needsUpdate = true;
     }
 
     this.rebuildWires();
@@ -1311,10 +1373,12 @@ export class DroneWorkbench3D {
 
     const shieldMat = this.smokeShieldMesh.material as THREE.MeshBasicMaterial;
     if (report?.smokeStopperTripped) {
+      this.smokeShieldMesh.visible = true;
       shieldMat.opacity = 0.35 + 0.45 * Math.abs(Math.sin(elapsed * 7));
       const scale = 1 + 0.14 * Math.sin(elapsed * 7);
       this.smokeShieldMesh.scale.set(scale, scale, 1);
     } else {
+      this.smokeShieldMesh.visible = false;
       shieldMat.opacity = 0;
     }
 

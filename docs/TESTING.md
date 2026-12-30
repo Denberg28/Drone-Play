@@ -15,18 +15,18 @@ cd web && npm ci && npm run typecheck && npm test && npm run build
 cd android && gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-## 2. QA Gate Status (`v0.2.1-mvp`, branch `feat/authentic-speedybee-pads`)
+## 2. QA Gate Status (`v0.3.0-mvp`, branch `feat/schematic-audit-excel-ui`)
 
 | Gate | Check | Status | Evidence Label | Observed Result |
 | --- | --- | --- | --- | --- |
-| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 158.49 kB gzipped). |
-| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`versionCode 3`, `0.2.1-mvp`, 3.6 MB, local SHA-256 `168915bf75a3e546555c9cd5cb8bd1a134a520d1ed3cca44d35dda1f79534296`). |
-| B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | 11/11 tests passed including exact physical pad coordinates & silkscreens for SpeedyBee F405 V4, SpeedyBee F405 WING APP, TBS Lucid H743 Wing, HGLRC M100-5883, and Walksnail WS-M181. |
+| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 157.37 kB gzipped). |
+| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`versionCode 4`, `0.3.0-mvp`, local SHA-256 `ee7d3a1d870d2fa9b2c43247eb7af24c10946dfbb6389a5da2cf69d2332c903f`). |
+| B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | 11/11 tests passed including audited schematic pad coordinates & ordering for SpeedyBee F405 V4 (`G/4V5/R2/T2`, staggered `SDA/SCL` above `4V5/G/T6/R6/9V`, `M4..M1/BAT/GND`), SpeedyBee F405 WING APP (`9V/SCL/4V5/T3/R3/GND/SDA`, `T1/R1/4V5/GND`, `S1..S4/BAT+/GND`), BLS 55A ESC (`S4..S1/VBAT/GND`), HGLRC M100-5883, and Walksnail WS-M181. |
 | B — Behavior | `android`: `gradle testDebugUnitTest` (`DronePlayConfigTest.kt`) | **PASS** | build verified | Verified `OfflineAssetPolicy` local-only allowlist. |
-| C — Regression | `v0.2.0-mvp` → `v0.2.1-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 2 → 3); offline `localStorage` state compatible. |
-| D — Integration | Browser 3D WebGL visual check (`1280×712` Top view) | **PASS** | simulator tested | Zero console/page errors; verified exact SpeedyBee F405 V4 & F405 WING APP pad layouts, yellow grommets, and BLS 55A ESC `BAT-`/`BAT+` alignment. |
-| E — Physical Device / HIL | Real Android smartphone validation (`v0.2.1-mvp`) | **BLOCKED** | not tested on `v0.2.1-mvp` (previous `v0.1.0-mvp` ran on user's Android phone) | Re-verify `v0.2.1-mvp` on physical handset using checklist below before stable release. |
-| F — Delivery | Versioned Debug APK (`0.2.1-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.2.1-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
+| C — Regression | `v0.2.1-mvp` → `v0.3.0-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 3 → 4); offline `localStorage` state compatible. |
+| D — Integration | Browser 3D WebGL visual check (`390×844` portrait Top view) | **PASS** | simulator tested | Zero console/page errors; verified flat Microsoft Excel HUD, flat printed-on-PCB pad silkscreens (zero floating sprites), clean ESC corner silkscreen clearance (`S4`/`M4A`, `GND`/`M2A`), clean `T2` mounting-hole clearance, and unobstructed `4S LiPo 16.8V · XT60` badge. |
+| E — Physical Device / HIL | Real Android smartphone validation (`v0.3.0-mvp`) | **BLOCKED** | not tested on `v0.3.0-mvp` (previous builds ran on user's Android phone) | Re-verify `v0.3.0-mvp` on physical handset using checklist below before stable release. |
+| F — Delivery | Versioned Debug APK (`0.3.0-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.3.0-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
 
 ## 3. Physical Android Smartphone Validation Procedure (Gate E — Required Before Stable Release)
 

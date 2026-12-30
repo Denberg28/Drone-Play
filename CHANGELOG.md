@@ -2,6 +2,26 @@
 
 All notable changes to **Drone Play** are documented in this file.
 
+## [0.3.0-mvp] - 2026-12-30 (Test Candidate)
+
+### Changed — Full Schematic Audit Fixes
+- **SpeedyBee F405 V4 (Audited against official wiring diagram):**
+  - Fixed top-right ELRS UART2 pad order to **`G · 4V5 · R2 · T2`** (`R2` left of `T2`).
+  - Split bottom GPS pads into authentic staggered rows: inner **`SDA · SCL`** directly above outer **`4V5 · G · T6 · R6 · 9V`**.
+  - Aligned bottom-rear ESC 8-pin header to **`M4 · M3 · M2 · M1 · BAT · GND`** matching the upright BLS 55A rainbow cable order.
+  - Moved USB-C connector to the **RIGHT edge** matching the real PCB.
+- **SpeedyBee F405 WING APP (Audited against physical PCB & Oscar Liang schematics):**
+  - Top edge: **`9V · SCL · 4V5 · T3 · R3 · GND · SDA`** + top-center silver microSD slot.
+  - Lower-left ELRS header beside yellow grommet: **`T1 · R1 · 4V5 · GND`**.
+  - Bottom PWM header in exact left-to-right order **`S1 · S2 · S3 · S4`** + PDB **`BAT+ · GND`**.
+- **SpeedyBee BLS 55A 4-in-1 ESC:**
+  - Top ESC-to-FC bus updated to exact upright order **`S4 · S3 · S2 · S1 · VBAT · GND`** (1-to-1 straight under FC).
+  - Fixed clipped center silkscreen with raised **`55A 4-IN-1`** aluminum heatsink plate above the MOSFETs.
+
+### Changed — Flat Microsoft Excel-Style UI & On-Board PCB Silkscreens
+- Replaced dark glass/pill styling with a flat, simplistic Microsoft Excel engineering aesthetic: `#217346` Excel green top ribbon, sharp `2px` corners, 1px `#d9d9d9` spreadsheet gridlines, light `#e6ebf0` drafting-sheet bench, and flat bottom worksheet-tab dock.
+- Replaced all floating sprite pad tags with **flat printed-on-PCB silkscreen markings** laid flush directly onto each board surface beside its copper solder pads, just like actual flight controllers.
+
 ## [0.2.1-mvp] - 2026-12-30 (Test Candidate)
 
 ### Changed
