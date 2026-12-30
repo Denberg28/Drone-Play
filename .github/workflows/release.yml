@@ -1,0 +1,137 @@
+name: Build & Publish Android Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach (e.g. v0.1.0-mvp)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *-* ]]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Verify and build offline 3D web workbench
+        working-directory: web
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Sync offline bundle into Android assets
+        run: |
+          chmod +x scripts/sync-web-to-android.sh
+          ./scripts/sync-web-to-android.sh
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Run Android unit tests and assemble Debug APK
+        working-directory: android
+        run: gradle testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Stage versioned APK and SHA-256 checksum
+        id: pkg
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          APK_NAME="drone-play-${TAG}-debug.apk"
+          mkdir -p release-dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-dist/${APK_NAME}"
+          (cd release-dist && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
+          SHA=$(awk '{print $1}' release-dist/SHA256SUMS.txt)
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release with APK assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          APK_NAME: ${{ steps.pkg.outputs.apk_name }}
+          SHA256: ${{ steps.pkg.outputs.sha256 }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          cat <<EOF > release-dist/NOTES.md
+          ## Drone Play ${TAG} — Android Test Candidate
+
+          > **Release Tier:** Test Candidate / Prerelease — automated web, circuit simulation, Android unit tests, and CI APK build passed. Physical Android smartphone validation (Gate E in \`docs/TESTING.md\`) is required before promoting to a stable release.
+
+          ### Highlights
+          - **100% Offline Android 3D FPV Workbench** (\`com.denberg28.droneplay\`, Android 8.0+ / API 26–35, zero \`INTERNET\` permission).
+          - **Live 3D Wire Manipulation:** Tap pad-to-pad to solder arched silicone wires (7 FPV colors), 1-tap inspect/cut, Undo/Reset, Spread ↔ Stack 5-inch carbon X-frame view morphing, and top-down soldering camera.
+          - **Real-World Electrical Fault Engine:** \`SHORT_CIRCUIT\`, \`REVERSE_POLARITY\`, \`OVERVOLTAGE\`, \`UART_CROSSOVER_ERROR\`, \`I2C_SWAP_ERROR\`, \`MOTOR_PHASE_ERROR\`, \`SIGNAL_MISMATCH\`, and \`MISSING_GROUND\`.
+          - **Bench Safety Habits:** Multimeter Continuity Check alarm before power-up, inline Smoke Stopper current limiter vs. unprotected 3D sparks & magic smoke, procedural BLHeli ESC startup chimes, and Android haptic feedback.
+          - **Gamified Progression (Offline):** 6 structured FPV exercises + Free-Build Sandbox Bench, 3-star safety scoring, coins, Technician Ranks, and Bench Shop cosmetics.
+
+          ### Build & Compatibility Metadata
+          - **Tag:** \`${TAG}\`
+          - **Source Commit:** \`${COMMIT_SHA}\`
+          - **Package ID:** \`com.denberg28.droneplay\` (\`minSdk 26\`, \`targetSdk 35\`)
+          - **Signing:** Debug-signed Test Candidate APK (preserves future production release keystore signing continuity)
+          - **APK SHA-256:** \`${SHA256}\` (\`${APK_NAME}\`)
+
+          ### Install on Android
+          1. Download \`${APK_NAME}\` (and optionally verify with \`SHA256SUMS.txt\`).
+          2. Install directly on your Android phone, or via ADB:
+             \`\`\`bash
+             adb install -r ${APK_NAME}
+             \`\`\`
+          3. Enable **Airplane Mode** and run through the physical-device checklist in \`docs/TESTING.md\`.
+
+          ### Rollback
+          Uninstall via Android Settings or \`adb uninstall com.denberg28.droneplay\`.
+          EOF
+
+          PRERELEASE_FLAG=""
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "release-dist/${APK_NAME}" release-dist/SHA256SUMS.txt --clobber
+            gh release edit "${TAG}" --notes-file release-dist/NOTES.md
+          else
+            gh release create "${TAG}" \
+              --title "Drone Play ${TAG} (Test Candidate)" \
+              --notes-file release-dist/NOTES.md \
+              ${PRERELEASE_FLAG} \
+              "release-dist/${APK_NAME}" \
+              release-dist/SHA256SUMS.txt
+          fi
