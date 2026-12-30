@@ -2,6 +2,23 @@
 
 All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
 
+## [0.7.0-mvp] - 2026-12-30 (Test Candidate)
+
+### Added & Fixed — Interactive UNI-T UT136B+ Multimeter (+/− 3D Probes), Landscape CAD Studio Layout & Zero-Fog Zoom
+- **Authentic Interactive UNI-T UT136B+ Digital Multimeter with 3D `+` Red & `−` Black Test Probes:**
+  - Added a realistic red-holster **UNI-T UT136B+** floating instrument (`#ut136b-dock`) with a 4000-count green-grey LCD, **`☀ BL`** LCD backlight, **`HOLD`** freeze, yellow **`SELECT`** button, rotary dial (`OFF` · `V⎓ DC` · `🔊/Ω/▶|`), and **`10A` / `COM` / `VΩmA`** banana jack bar.
+  - Added physical **3D needle-tip Red (`+`) and Black (`−`) multimeter test probes** (`DroneWorkbench3D.setMultimeterProbes`) that land directly on tapped solder pads with pad highlight rings, **`⇄ Swap ±`**, **`⚡ XT60`** quick-check, and **`Clear`** controls.
+  - Implemented deterministic electrical probing in `measureWithMultimeter`:
+    - **`🔊 Continuity (<50 Ω)`:** Brief 75ms ESC bulk capacitor charge chirp → `OL` on a clean unpowered power bus (satisfying the level Continuity objective!), continuous 2.4kHz buzzer (`0.2 Ω`) on dead shorts or same traces, `0.3 Ω` motor stator winding continuity, and **`LIVE!`** safety alarm if used on an energized 4S LiPo.
+    - **`V⎓ DC`:** Measures live signed voltage (`+16.80 V`, `-16.80 V` when leads are reversed, `+9.00 V`, `+5.00 V`, `+3.30 V`).
+    - **`▶| Diode`:** Measures real ESC MOSFET / TVS body-diode drop (`0.482 V` when Red `+` on GND / Black `−` on VBAT vs. `OL` reverse blocking).
+    - **`Ω Ohm`:** Auto-ranges `0.2 Ω` traces, `0.3 Ω` motor coils, `4.70 kΩ` I2C pull-ups, `12.4 kΩ` healthy power bus, and `OL MΩ`.
+- **Professional Landscape Smartphone CAD Studio Layout:**
+  - Collapsed the top ribbon into a single slim **`38px`** bar in landscape (`@media (orientation: landscape) and (max-height: 580px)`).
+  - Relocated `.hud-bottom` off the bottom edge into a sleek **`148px` right-side vertical tool rail** (`Wire|Cut|Probe`, `Undo|Reset`, 4×2 wire color grid, `UNI-T UT136B+`, `Stopper: ON`, `POWER ON`), freeing ~90% of vertical screen height for the 3D workbench.
+- **Fixed Greyed-Out Washout at Max Zoom-Out:**
+  - Removed linear distance fog (`this.scene.fog = null`) and extended `camera.far` to `180` / `controls.maxDistance` to `64` so PCBs, silkscreen markings, and wires stay crisp and full-contrast at every zoom distance.
+
 ## [0.6.0-mvp] - 2026-12-30 (Test Candidate)
 
 ### Changed & Polished — Dark Blue & White Theme, Redesigned Minimalist Logo, 12 Corner Screw-Hole Pads & Swapped-Phase Motor Reversal

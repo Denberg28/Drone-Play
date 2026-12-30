@@ -123,6 +123,12 @@ export class DroneWorkbench3D {
   private currentReport: SimulationReport | null = null;
   private visibleComponents = new Set<ComponentId>(HARDWARE_CATALOG.map((c) => c.id));
 
+  private meterProbesGroup = new THREE.Group();
+  private redProbeGroup!: THREE.Group;
+  private blackProbeGroup!: THREE.Group;
+  private meterRedPadId: string | null = null;
+  private meterBlackPadId: string | null = null;
+
   private particlesGroup = new THREE.Group();
   private particles: ParticleItem[] = [];
   private particleSpawnAccum = 0;
@@ -138,12 +144,13 @@ export class DroneWorkbench3D {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#e5ecf5');
-    this.scene.fog = new THREE.Fog('#e5ecf5', 38, 72);
+    // No distance fog: CAD electronics workbench must stay razor-sharp & high-contrast even at max zoom-out
+    this.scene.fog = null;
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 320);
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 95);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.2, 180);
     this.applyResponsiveCameraPreset('iso');
 
     this.renderer = new THREE.WebGLRenderer({
@@ -161,8 +168,8 @@ export class DroneWorkbench3D {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minDistance = 5.5;
-    this.controls.maxDistance = 54;
+    this.controls.minDistance = 5.0;
+    this.controls.maxDistance = 64;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.applyResponsiveCameraPreset('iso');
 
@@ -172,6 +179,8 @@ export class DroneWorkbench3D {
     this.buildAllHardwareComponents();
     this.scene.add(this.wiresGroup);
     this.scene.add(this.waypointMarkersGroup);
+    this.buildMultimeterProbes();
+    this.scene.add(this.meterProbesGroup);
     this.scene.add(this.particlesGroup);
     this.buildSmokeStopperShield();
 
@@ -198,9 +207,10 @@ export class DroneWorkbench3D {
       // Frame the entire 4-motor span (±6.8 units) cleanly on narrow portrait smartphones
       const neededHalfWidth = 6.9;
       const portraitTopY = Math.min(44, Math.max(28, neededHalfWidth / (halfV * aspect)));
-      this.camera.position.set(0, portrait ? portraitTopY : 23.0, 0.5);
+      const landscapeTopY = 23.5;
+      this.camera.position.set(portrait ? 0 : 0.9, portrait ? portraitTopY : landscapeTopY, 0.4);
       if (this.controls) {
-        this.controls.target.set(0, 0.2, 0.15);
+        this.controls.target.set(portrait ? 0 : 0.9, 0.2, 0.15);
         this.controls.update();
       }
       return;
@@ -215,9 +225,10 @@ export class DroneWorkbench3D {
         this.controls.update();
       }
     } else {
-      this.camera.position.set(0.4, 18.2, 13.5);
+      // Landscape framing offset slightly right so the right-side studio rail never crowds the quad
+      this.camera.position.set(1.1, 19.2, 13.8);
       if (this.controls) {
-        this.controls.target.set(0.4, 0.2, 0.1);
+        this.controls.target.set(1.1, 0.2, 0.15);
         this.controls.update();
       }
     }
@@ -378,6 +389,120 @@ export class DroneWorkbench3D {
     this.smokeShieldMesh.position.set(0, 0.98, 5.4);
     this.smokeShieldMesh.visible = false;
     this.scene.add(this.smokeShieldMesh);
+  }
+
+  private createSingleMeterProbe(polarity: 'red' | 'black'): THREE.Group {
+    const root = new THREE.Group();
+    const tiltPivot = new THREE.Group();
+    // Tilt Red (+) slightly right-back and Black (-) slightly left-front so adjacent pads never collide
+    tiltPivot.rotation.z = polarity === 'red' ? -0.34 : 0.34;
+    tiltPivot.rotation.x = polarity === 'red' ? -0.22 : 0.22;
+
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: '#e2e8f0',
+      roughness: 0.18,
+      metalness: 0.92,
+    });
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: polarity === 'red' ? '#dc2626' : '#181c24',
+      roughness: 0.42,
+      metalness: 0.1,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: polarity === 'red' ? '#991b1b' : '#334155',
+      roughness: 0.5,
+      metalness: 0.15,
+    });
+
+    // Sharp stainless steel needle tip resting right at (0,0,0) on the pad
+    const tipCone = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.34, 12), metalMat);
+    tipCone.rotation.x = Math.PI;
+    tipCone.position.y = 0.17;
+    tiltPivot.add(tipCone);
+
+    const tipShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.42, 12), metalMat);
+    tipShaft.position.y = 0.55;
+    tiltPivot.add(tipShaft);
+
+    // Insulated finger guard ring
+    const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.1, 14), accentMat);
+    guard.position.y = 0.8;
+    tiltPivot.add(guard);
+
+    // Insulated UNI-T probe pen handle
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.1, 1.55, 14), bodyMat);
+    handle.position.y = 1.62;
+    handle.castShadow = true;
+    tiltPivot.add(handle);
+
+    // Crisp polarity badge cap (+ or -) at top of probe pen
+    const capCanvas = document.createElement('canvas');
+    capCanvas.width = 128;
+    capCanvas.height = 128;
+    const ctx = capCanvas.getContext('2d')!;
+    ctx.fillStyle = polarity === 'red' ? '#dc2626' : '#111827';
+    ctx.beginPath();
+    ctx.arc(64, 64, 60, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 80px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(polarity === 'red' ? '+' : '−', 64, 66);
+
+    const capTex = new THREE.CanvasTexture(capCanvas);
+    capTex.colorSpace = THREE.SRGBColorSpace;
+    const capSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: capTex, depthTest: false }),
+    );
+    capSprite.position.set(0, 2.65, 0);
+    capSprite.scale.set(0.62, 0.62, 1);
+    capSprite.renderOrder = 30;
+    tiltPivot.add(capSprite);
+
+    root.add(tiltPivot);
+    root.visible = false;
+    return root;
+  }
+
+  private buildMultimeterProbes(): void {
+    this.redProbeGroup = this.createSingleMeterProbe('red');
+    this.blackProbeGroup = this.createSingleMeterProbe('black');
+    this.meterProbesGroup.add(this.redProbeGroup);
+    this.meterProbesGroup.add(this.blackProbeGroup);
+  }
+
+  setMultimeterProbes(redPadId: string | null, blackPadId: string | null): void {
+    this.meterRedPadId = redPadId;
+    this.meterBlackPadId = blackPadId;
+    this.syncMultimeterProbePositions();
+    this.refreshPadHighlights();
+  }
+
+  private syncMultimeterProbePositions(): void {
+    this.scene.updateMatrixWorld(true);
+
+    const place = (group: THREE.Group, padId: string | null) => {
+      if (!padId) {
+        group.visible = false;
+        return;
+      }
+      const pad = PAD_BY_ID[padId];
+      const pv = this.padVisuals.get(padId);
+      if (!pad || !pv || !pv.group.visible || !this.visibleComponents.has(pad.componentId)) {
+        group.visible = false;
+        return;
+      }
+      const worldPos = this.getPadWorldPos(padId);
+      group.position.set(worldPos.x, worldPos.y + 0.01, worldPos.z);
+      group.visible = true;
+    };
+
+    place(this.redProbeGroup, this.meterRedPadId);
+    place(this.blackProbeGroup, this.meterBlackPadId);
   }
 
   private buildAllHardwareComponents(): void {
@@ -1674,7 +1799,13 @@ export class DroneWorkbench3D {
     const faultPads = new Set(this.currentReport?.faultPadIds ?? []);
     for (const [padId, pv] of this.padVisuals.entries()) {
       const ringMat = pv.ringMesh.material as THREE.MeshBasicMaterial;
-      if (padId === this.activeFromPadId) {
+      if (padId === this.meterRedPadId) {
+        ringMat.color.set('#dc2626');
+        ringMat.opacity = 0.98;
+      } else if (padId === this.meterBlackPadId) {
+        ringMat.color.set('#0f172a');
+        ringMat.opacity = 0.98;
+      } else if (padId === this.activeFromPadId) {
         ringMat.color.set('#38bdf8');
         ringMat.opacity = 0.95;
       } else if (faultPads.has(padId)) {
@@ -1932,6 +2063,7 @@ export class DroneWorkbench3D {
     }
     if (anyMoved) {
       this.rebuildWires();
+      this.syncMultimeterProbePositions();
     }
   }
 

@@ -1430,6 +1430,399 @@ body {
   color: var(--text-primary);
 }
 
+/* UI — Active Multimeter Toggle Button Accent */
+.btn-meter.active-meter {
+  background: #fee2e2;
+  box-shadow: inset 0 -2px 0 #c81e1e;
+}
+
+.btn-meter.active-meter .btn-main {
+  color: #991b1b;
+}
+
+/* UI — Authentic UNI-T UT136B+ Digital Multimeter Floating Instrument */
+.ut136b-dock {
+  position: absolute;
+  left: 10px;
+  bottom: 130px;
+  z-index: 28;
+  width: min(260px, calc(100vw - 20px));
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.ut-holster {
+  background: #c81e1e;
+  padding: 5px;
+  border-radius: 6px;
+  border: 1px solid #8f1414;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.34);
+}
+
+.ut-faceplate {
+  background: #262c34;
+  border-radius: 4px;
+  padding: 7px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #f8fafc;
+}
+
+.ut-brand-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ut-brand-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ut-logo {
+  background: #c81e1e;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+
+.ut-model {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.ut-cat {
+  font-size: 8.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.ut-close-btn {
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ut-lcd {
+  background: #b8c7b0;
+  border: 2px solid #14181e;
+  border-radius: 3px;
+  padding: 5px 8px 4px;
+  color: #161d14;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.24);
+  transition: background-color 0.15s ease;
+}
+
+.ut-lcd.backlit {
+  background: #def8d5;
+  box-shadow: inset 0 0 10px rgba(255, 255, 255, 0.55), 0 0 8px rgba(187, 247, 208, 0.45);
+}
+
+.ut-lcd.lcd-off {
+  background: #8a9586;
+  color: transparent;
+}
+
+.ut-lcd.lcd-danger {
+  background: #fecaca;
+  color: #7f1d1d;
+}
+
+.ut-lcd-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  opacity: 0.82;
+}
+
+.ut-lcd-hold {
+  background: #161d14;
+  color: #d9f4d0;
+  padding: 0 4px;
+  border-radius: 1px;
+  font-size: 8.5px;
+}
+
+.ut-lcd-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 5px;
+  min-height: 28px;
+}
+
+.ut-lcd-value {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.03em;
+}
+
+.ut-lcd-unit {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ut-func-btns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.ut-key {
+  height: 22px;
+  border: 1px solid #0f172a;
+  border-radius: 2px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.ut-key-select {
+  background: #eab308;
+  color: #1c1917;
+}
+
+.ut-key-hold {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+.ut-key-bl {
+  background: #475569;
+  color: #f8fafc;
+}
+
+.ut-key.active-key {
+  outline: 1.5px solid #ffffff;
+  filter: brightness(1.12);
+}
+
+.ut-dial-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #1d2229;
+  border: 1px solid #38414e;
+  border-radius: 3px;
+  padding: 4px;
+}
+
+.ut-dial-label-row,
+.ut-dial-subrow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.ut-dial-btn {
+  height: 23px;
+  border: 1px solid #3f4957;
+  border-radius: 2px;
+  background: #2f3742;
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ut-dial-btn.active {
+  background: #c81e1e;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.ut-sub-pill {
+  height: 20px;
+  border: 1px solid #333c48;
+  border-radius: 2px;
+  background: #252b33;
+  color: #94a3b8;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ut-sub-pill.active {
+  background: #eab308;
+  border-color: #facc15;
+  color: #1c1917;
+}
+
+.ut-probes-panel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.ut-probe-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  border: 1.5px solid #3f4957;
+  background: #1e242c;
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ut-probe-slot.red {
+  border-left: 3px solid #ef4444;
+}
+
+.ut-probe-slot.black {
+  border-left: 3px solid #94a3b8;
+}
+
+.ut-probe-slot.red.active-slot {
+  background: #451a1a;
+  border-color: #ef4444;
+}
+
+.ut-probe-slot.black.active-slot {
+  background: #1e293b;
+  border-color: #e2e8f0;
+}
+
+.ut-probe-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+}
+
+.ut-jack-tag {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: #94a3b8;
+}
+
+.ut-probe-pad {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+.ut-probe-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.85fr;
+  gap: 4px;
+}
+
+.ut-mini-btn {
+  height: 22px;
+  border: 1px solid #475569;
+  border-radius: 2px;
+  background: #334155;
+  color: #f8fafc;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ut-mini-btn.ut-mini-primary {
+  background: #0f2a52;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+.ut-detail-msg {
+  font-size: 10px;
+  line-height: 1.3;
+  padding: 4px 6px;
+  border-radius: 2px;
+  background: #1b2027;
+  border: 1px solid #333d4a;
+  color: #cbd5e1;
+}
+
+.ut-detail-msg.status-ok,
+.ut-detail-msg.status-continuity {
+  background: #12291c;
+  border-color: #16a34a;
+  color: #bbf7d0;
+}
+
+.ut-detail-msg.status-warning {
+  background: #2f230e;
+  border-color: #d97706;
+  color: #fde68a;
+}
+
+.ut-detail-msg.status-danger {
+  background: #381414;
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+.ut-jacks-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding-top: 2px;
+  border-top: 1px solid #38414e;
+}
+
+.ut-jack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.ut-jack-hole {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #0b0e12;
+  border: 2px solid #94a3b8;
+}
+
+.ut-jack-hole.jack-10a,
+.ut-jack-hole.jack-v {
+  border-color: #dc2626;
+}
+
+.ut-jack-hole.jack-com {
+  border-color: #cbd5e1;
+}
+
 /* UI — Mobile Portrait Smartphone Tweaks */
 @media (max-width: 680px) {
   .rank-tag {
@@ -1458,5 +1851,200 @@ body {
 
   .modal-card {
     max-height: 86vh;
+  }
+}
+
+/* UI — Professional Landscape CAD Studio Layout (Relocates Bottom Dock to Sleek Right Rail)
+   Frees ~90% of vertical screen height on landscape phones so the 3D workbench is unobstructed. */
+@media (orientation: landscape) and (max-height: 580px) {
+  .hud-top {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    height: 38px;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .hud-ribbon-row.row-primary,
+  .hud-ribbon-row.row-secondary {
+    width: auto;
+    flex: 0 1 auto;
+    gap: 5px;
+  }
+
+  .hud-ribbon-row.row-secondary {
+    justify-content: flex-end;
+  }
+
+  .pill-btn,
+  .status-chip,
+  .segmented-group,
+  .icon-btn {
+    height: 28px;
+  }
+
+  .pill-btn {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .pill-btn.pill-level-picker {
+    flex: 0 1 180px;
+    max-width: 185px;
+  }
+
+  .pill-btn.pill-board-picker {
+    flex: 0 1 170px;
+    max-width: 175px;
+  }
+
+  .rank-tag {
+    display: none;
+  }
+
+  .hud-top .seg-btn {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .mission-panel {
+    width: min(275px, 40vw);
+    max-height: calc(100vh - 46px);
+    border-right: 1px solid var(--excel-border);
+  }
+
+  .panel-header {
+    padding: 4px 8px;
+  }
+
+  .mission-title {
+    font-size: 11.5px;
+  }
+
+  .mission-subtitle {
+    font-size: 10px;
+  }
+
+  /* Relocate Bottom Dock to Right-Side Vertical Studio Rail */
+  .hud-bottom {
+    top: 38px;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    width: 148px;
+    border-top: none;
+    border-left: 1px solid var(--excel-border);
+    padding: 6px 6px max(6px, env(safe-area-inset-bottom)) 6px;
+    gap: 6px;
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+
+  .hud-bottom .dock-tools {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    padding: 0 0 6px;
+    border-bottom: 1px solid var(--excel-grid);
+  }
+
+  .hud-bottom .tool-seg {
+    width: 100%;
+    height: 26px;
+  }
+
+  .hud-bottom .tool-seg .seg-btn {
+    flex: 1;
+    padding: 0 4px;
+    font-size: 10.5px;
+  }
+
+  .hud-bottom .utility-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .hud-bottom .util-btn {
+    width: 100%;
+    height: 26px;
+    padding: 0 4px;
+    font-size: 10.5px;
+  }
+
+  .hud-bottom .dock-swatches {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 0 6px;
+    border-bottom: 1px solid var(--excel-grid);
+    background: transparent;
+  }
+
+  .hud-bottom .dock-micro-label {
+    font-size: 8.5px;
+    min-width: 0;
+  }
+
+  .hud-bottom .color-swatches {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+
+  .hud-bottom .swatch-btn {
+    height: 20px;
+  }
+
+  .hud-bottom .dock-power {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    margin-top: auto;
+  }
+
+  .hud-bottom .action-btn {
+    width: 100%;
+    border-right: none;
+    border: 1px solid var(--excel-border);
+    border-radius: var(--radius-flat);
+    min-height: 36px;
+    padding: 4px 6px;
+  }
+
+  .hud-bottom .btn-kicker {
+    font-size: 8px;
+  }
+
+  .hud-bottom .btn-main {
+    font-size: 11px;
+    margin-top: 1px;
+  }
+
+  /* Float UNI-T UT136B+ cleanly on the bottom-left while 3D bench stays open in center */
+  .ut136b-dock {
+    left: 8px;
+    bottom: 8px;
+    width: 224px;
+    max-height: calc(100vh - 84px);
+  }
+
+  .ut-lcd-value {
+    font-size: 20px;
+  }
+
+  /* Center route bar & toasts optically inside the open 3D bench area */
+  .route-bar {
+    bottom: 8px;
+    left: calc(50% - 74px);
+    max-width: calc(100vw - 170px);
+  }
+
+  .bench-toast {
+    bottom: 44px;
+    left: calc(50% - 74px);
+    max-width: calc(100vw - 170px);
   }
 }

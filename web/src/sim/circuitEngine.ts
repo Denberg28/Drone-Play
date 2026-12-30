@@ -15,6 +15,8 @@ import type {
   DiagnosticFault,
   HardwareSelection,
   MotorStatus,
+  MultimeterDialMode,
+  MultimeterReading,
   PadDef,
   RadioTxState,
   SimulationReport,
@@ -217,6 +219,429 @@ export function runContinuityCheck(wires: Wire[]): ContinuityResult {
     beepAlarm: false,
     summary: 'Continuity clear: no dead short across BAT+/BAT-, 9V/GND, 5V/GND, or 3V3/GND. Safe to test with Smoke Stopper.',
     shortedPadIds: [],
+  };
+}
+
+function isPowerRailPad(pad: PadDef | undefined): boolean {
+  if (!pad) return false;
+  return (
+    pad.role === 'BAT_POS' ||
+    pad.role === 'VBAT_IN' ||
+    pad.role === 'VBAT_OUT' ||
+    pad.role === 'PWR_9V_OUT' ||
+    pad.role === 'PWR_9V_IN' ||
+    pad.role === 'PWR_5V_OUT' ||
+    pad.role === 'PWR_5V_IN' ||
+    pad.role === 'PWR_3V3_OUT'
+  );
+}
+
+function isGroundPad(pad: PadDef | undefined): boolean {
+  if (!pad) return false;
+  return pad.role === 'BAT_NEG' || pad.role === 'GND';
+}
+
+function isSameMotorStatorPair(padA: PadDef | undefined, padB: PadDef | undefined): boolean {
+  if (!padA || !padB) return false;
+  return (
+    padA.id !== padB.id &&
+    padA.role === 'MOTOR_PHASE_MOTOR' &&
+    padB.role === 'MOTOR_PHASE_MOTOR' &&
+    padA.componentId === padB.componentId
+  );
+}
+
+function getPadVoltagePotential(
+  padId: string,
+  uf: NetUnionFind,
+  report: SimulationReport,
+): number | null {
+  const isCleanLive = report.powered && !report.smokeStopperTripped && !report.magicSmoke;
+
+  // Battery terminal itself always has 16.80V potential unless dead-shorted
+  if (uf.connected(padId, 'battery:pos') && !uf.connected('battery:pos', 'battery:neg')) {
+    if (isCleanLive || padId === 'battery:pos') {
+      return BATTERY_FULL_VOLTS;
+    }
+  }
+  if (uf.connected(padId, 'battery:neg') || uf.connected(padId, 'esc:bat_neg') || uf.connected(padId, 'fc:gnd')) {
+    return 0;
+  }
+
+  if (!isCleanLive) return null;
+
+  if (report.subsystems.escPowered && (uf.connected(padId, 'esc:bat_pos') || uf.connected(padId, 'fc:vbat'))) {
+    return BATTERY_FULL_VOLTS;
+  }
+  if (report.subsystems.fcPowered) {
+    if (uf.connected(padId, 'fc:9v')) return BEC_9V_VOLTS;
+    if (uf.connected(padId, 'fc:5v_u1')) return BEC_5V_VOLTS;
+    if (uf.connected(padId, 'fc:3v3')) return 3.3;
+    const pad = PAD_BY_ID[padId];
+    if (
+      pad &&
+      (pad.role === 'UART_TX' ||
+        pad.role === 'UART_RX' ||
+        pad.role === 'I2C_SDA' ||
+        pad.role === 'I2C_SCL')
+    ) {
+      return 3.3;
+    }
+  }
+  return null;
+}
+
+/* Sim — Authentic UNI-T UT136B+ Digital Multimeter Dual-Probe Measurement
+   Evaluates Red (+) and Black (-) probe tips across any two solder pads in
+   DC Voltage (V⎓), Continuity (<50Ω buzzer), Resistance (Ω), or Diode (▶|) mode. */
+export function measureWithMultimeter(
+  wires: Wire[],
+  options: {
+    dialMode: MultimeterDialMode;
+    redPadId: string | null;
+    blackPadId: string | null;
+    powered: boolean;
+    smokeStopperEnabled: boolean;
+    hardware?: HardwareSelection;
+  },
+): MultimeterReading {
+  const { dialMode, redPadId, blackPadId, powered, smokeStopperEnabled } = options;
+  const hardware = options.hardware ?? DEFAULT_HARDWARE_SELECTION;
+  const padTag = (id: string) => {
+    const p = PAD_BY_ID[id];
+    const lbl = getEffectivePadLabel(id, hardware);
+    return p ? `${p.componentId.toUpperCase()} ${lbl}` : id;
+  };
+
+  if (dialMode === 'OFF') {
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      lcdPrimary: '',
+      lcdUnit: '',
+      lcdModeTag: 'OFF',
+      beep: 'none',
+      status: 'off',
+      detail: 'Meter OFF — rotate dial to 🔊 Continuity, Ω, ▶| Diode, or V⎓ DC.',
+      verifiesSafePowerBus: false,
+    };
+  }
+
+  const modeTagMap: Record<Exclude<MultimeterDialMode, 'OFF'>, string> = {
+    VDC: 'DC AUTO',
+    CONT: '🔊 CONT',
+    OHM: 'Ω AUTO',
+    DIODE: '▶| DIODE',
+  };
+
+  if (!redPadId || !blackPadId) {
+    const idleReading =
+      dialMode === 'VDC'
+        ? { lcdPrimary: '0.00', lcdUnit: 'V' }
+        : dialMode === 'OHM'
+          ? { lcdPrimary: 'OL', lcdUnit: 'MΩ' }
+          : dialMode === 'DIODE'
+            ? { lcdPrimary: 'OL', lcdUnit: 'V' }
+            : { lcdPrimary: 'OL', lcdUnit: 'Ω' };
+
+    const prompt = !redPadId && !blackPadId
+      ? 'Tap a pad to place Red (+) probe, then tap a second pad for Black (−).'
+      : redPadId
+        ? `Red (+) on ${padTag(redPadId)} — now tap a pad for Black (−) probe.`
+        : `Black (−) on ${padTag(blackPadId!)} — now tap a pad for Red (+) probe.`;
+
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      ...idleReading,
+      lcdModeTag: modeTagMap[dialMode],
+      beep: 'none',
+      status: 'open',
+      detail: prompt,
+      verifiesSafePowerBus: false,
+    };
+  }
+
+  const uf = buildNetlist(wires, true);
+  const report = simulateCircuit(wires, { powered, smokeStopperEnabled, hardware });
+  const redPad = PAD_BY_ID[redPadId];
+  const blackPad = PAD_BY_ID[blackPadId];
+  const redName = padTag(redPadId);
+  const blackName = padTag(blackPadId);
+  const sameNet = uf.connected(redPadId, blackPadId);
+
+  const vRed = getPadVoltagePotential(redPadId, uf, report);
+  const vBlack = getPadVoltagePotential(blackPadId, uf, report);
+
+  // 1. DC Voltage Mode (V⎓)
+  if (dialMode === 'VDC') {
+    if (vRed === null || vBlack === null) {
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: '0.00',
+        lcdUnit: 'V',
+        lcdModeTag: 'DC AUTO',
+        beep: 'none',
+        status: 'open',
+        detail: powered
+          ? `0.00V between ${redName} (+) and ${blackName} (−) — rail unpowered or floating.`
+          : `0.00V (Bench OFF) — power ON (or probe LIPO+ / LIPO− directly) to measure live DC rails.`,
+        verifiesSafePowerBus: false,
+      };
+    }
+
+    const diff = vRed - vBlack;
+    const formatted = Math.abs(diff) < 0.005 ? '0.00' : diff.toFixed(2);
+    const reversedLeads = diff < -0.05;
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      lcdPrimary: formatted,
+      lcdUnit: 'V',
+      lcdModeTag: 'DC AUTO',
+      beep: 'none',
+      status: reversedLeads ? 'warning' : 'ok',
+      detail: reversedLeads
+        ? `${formatted}V — Minus sign shows reversed polarity: Red (+) is on ${redName} and Black (−) is on ${blackName}!`
+        : `${formatted}V DC measured from ${redName} (+) to ${blackName} (−).`,
+      verifiesSafePowerBus: false,
+    };
+  }
+
+  // Real-world meter safety guard: Never test Continuity / Ohms / Diode across a live energized circuit!
+  const isProbingLiveBattery =
+    (vRed !== null && vBlack !== null && Math.abs(vRed - vBlack) >= 1.0) ||
+    (powered && !report.smokeStopperTripped && (report.subsystems.escPowered || report.subsystems.fcPowered));
+
+  if (isProbingLiveBattery) {
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      lcdPrimary: 'LIVE!',
+      lcdUnit: 'V',
+      lcdModeTag: modeTagMap[dialMode],
+      beep: 'warning',
+      status: 'danger',
+      detail:
+        'DANGER! Cut LiPo power (or switch dial to V⎓ DC) — never use Continuity / Ω / Diode on an energized 4S circuit!',
+      verifiesSafePowerBus: false,
+    };
+  }
+
+  const isPowerVsGndPair =
+    (isPowerRailPad(redPad) && isGroundPad(blackPad)) ||
+    (isGroundPad(redPad) && isPowerRailPad(blackPad));
+  const isDistinctRailConflict =
+    isPowerRailPad(redPad) &&
+    isPowerRailPad(blackPad) &&
+    redPad?.role !== blackPad?.role;
+  const isStatorPair = isSameMotorStatorPair(redPad, blackPad);
+
+  // 2. Continuity Buzzer Mode (🔊 < 50 Ω)
+  if (dialMode === 'CONT') {
+    if (sameNet) {
+      const isBadShort = isPowerVsGndPair || isDistinctRailConflict;
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: '0.2',
+        lcdUnit: 'Ω',
+        lcdModeTag: '🔊 CONT',
+        beep: 'continuous',
+        status: isBadShort ? 'danger' : 'continuity',
+        detail: isBadShort
+          ? `DEAD SHORT (0.2 Ω)! Continuous UT136B+ buzzer between ${redName} and ${blackName} — DO NOT plug in LiPo!`
+          : `CONTINUITY BEEP (0.2 Ω) — solid low-resistance connection between ${redName} and ${blackName}.`,
+        verifiesSafePowerBus: false,
+      };
+    }
+
+    if (isStatorPair) {
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: '0.3',
+        lcdUnit: 'Ω',
+        lcdModeTag: '🔊 CONT',
+        beep: 'continuous',
+        status: 'continuity',
+        detail: `Motor stator winding continuity (0.3 Ω) — healthy copper coil between ${redName} and ${blackName}!`,
+        verifiesSafePowerBus: false,
+      };
+    }
+
+    if (isPowerVsGndPair) {
+      const cleanBus = runContinuityCheck(wires).passed;
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: 'OL',
+        lcdUnit: 'Ω',
+        lcdModeTag: '🔊 CONT',
+        beep: 'cap_chirp',
+        status: 'ok',
+        detail: cleanBus
+          ? `Cap charge chirp → OL! No dead short between ${redName} and ${blackName} — safe to test with Smoke Stopper.`
+          : `No direct short between ${redName} and ${blackName}, but another power rail has a short — inspect all rails!`,
+        verifiesSafePowerBus: cleanBus,
+      };
+    }
+
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      lcdPrimary: 'OL',
+      lcdUnit: 'Ω',
+      lcdModeTag: '🔊 CONT',
+      beep: 'none',
+      status: 'open',
+      detail: `OL (Open Loop) — no electrical continuity between ${redName} and ${blackName}.`,
+      verifiesSafePowerBus: false,
+    };
+  }
+
+  // 3. Resistance Mode (Ω AUTO)
+  if (dialMode === 'OHM') {
+    if (sameNet) {
+      const isBadShort = isPowerVsGndPair || isDistinctRailConflict;
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: '0.2',
+        lcdUnit: 'Ω',
+        lcdModeTag: 'Ω AUTO',
+        beep: 'none',
+        status: isBadShort ? 'danger' : 'continuity',
+        detail: isBadShort
+          ? `0.2 Ω DEAD SHORT between ${redName} and ${blackName}! Remove bridging wire before powering.`
+          : `0.2 Ω — direct copper/wire continuity between ${redName} and ${blackName}.`,
+        verifiesSafePowerBus: false,
+      };
+    }
+
+    if (isStatorPair) {
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: '0.3',
+        lcdUnit: 'Ω',
+        lcdModeTag: 'Ω AUTO',
+        beep: 'none',
+        status: 'ok',
+        detail: `0.3 Ω phase-to-phase — healthy 2306 brushless motor stator winding.`,
+        verifiesSafePowerBus: false,
+      };
+    }
+
+    const isI2cPullup =
+      ((redPad?.role === 'I2C_SDA' || redPad?.role === 'I2C_SCL') &&
+        (blackPad?.role === 'PWR_3V3_OUT' || blackPad?.role === 'PWR_5V_OUT')) ||
+      ((blackPad?.role === 'I2C_SDA' || blackPad?.role === 'I2C_SCL') &&
+        (redPad?.role === 'PWR_3V3_OUT' || redPad?.role === 'PWR_5V_OUT'));
+    if (isI2cPullup) {
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: '4.70',
+        lcdUnit: 'kΩ',
+        lcdModeTag: 'Ω AUTO',
+        beep: 'none',
+        status: 'ok',
+        detail: `4.70 kΩ — normal on-board I2C bus pull-up resistance.`,
+        verifiesSafePowerBus: false,
+      };
+    }
+
+    if (isPowerVsGndPair) {
+      const cleanBus = runContinuityCheck(wires).passed;
+      return {
+        dialMode,
+        redPadId,
+        blackPadId,
+        lcdPrimary: '12.4',
+        lcdUnit: 'kΩ',
+        lcdModeTag: 'Ω AUTO',
+        beep: 'none',
+        status: 'ok',
+        detail: `12.4 kΩ — healthy high-impedance power rail between ${redName} and ${blackName} (no short).`,
+        verifiesSafePowerBus: cleanBus,
+      };
+    }
+
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      lcdPrimary: 'OL',
+      lcdUnit: 'MΩ',
+      lcdModeTag: 'Ω AUTO',
+      beep: 'none',
+      status: 'open',
+      detail: `OL (> 40 MΩ) — open circuit between ${redName} and ${blackName}.`,
+      verifiesSafePowerBus: false,
+    };
+  }
+
+  // 4. Diode Drop Mode (▶|)
+  if (sameNet) {
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      lcdPrimary: '0.000',
+      lcdUnit: 'V',
+      lcdModeTag: '▶| DIODE',
+      beep: 'continuous',
+      status: isPowerVsGndPair || isDistinctRailConflict ? 'danger' : 'continuity',
+      detail: `0.000V — zero-volt direct short / trace between ${redName} and ${blackName}.`,
+      verifiesSafePowerBus: false,
+    };
+  }
+
+  if (isPowerVsGndPair) {
+    const cleanBus = runContinuityCheck(wires).passed;
+    // Reverse-probe (Red + on GND, Black - on VBAT/5V/9V) forward-biases ESC MOSFET / TVS body diodes (~0.48V)!
+    const forwardBodyDiode = isGroundPad(redPad) && isPowerRailPad(blackPad);
+    return {
+      dialMode,
+      redPadId,
+      blackPadId,
+      lcdPrimary: forwardBodyDiode ? '0.482' : 'OL',
+      lcdUnit: 'V',
+      lcdModeTag: '▶| DIODE',
+      beep: 'none',
+      status: 'ok',
+      detail: forwardBodyDiode
+        ? `0.482V forward drop — healthy ESC MOSFET / TVS body diode (Red + on GND, Black − on rail).`
+        : `OL (Reverse blocking) — normal healthy power rail; swap ± leads to check 0.48V body-diode drop.`,
+      verifiesSafePowerBus: cleanBus,
+    };
+  }
+
+  return {
+    dialMode,
+    redPadId,
+    blackPadId,
+    lcdPrimary: 'OL',
+    lcdUnit: 'V',
+    lcdModeTag: '▶| DIODE',
+    beep: 'none',
+    status: 'open',
+    detail: `OL — no semiconductor junction between ${redName} and ${blackName}.`,
+    verifiesSafePowerBus: false,
   };
 }
 
