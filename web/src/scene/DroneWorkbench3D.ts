@@ -43,6 +43,7 @@ export interface WorkbenchCallbacks {
   onWireTap: (wireId: string) => void;
   onBenchWaypointTap: (point: Vec3) => void;
   onEmptyTap: () => void;
+  onMeterProbeTap?: (slot: 'red' | 'black') => void;
 }
 
 interface PadVisual {
@@ -132,8 +133,12 @@ export class DroneWorkbench3D {
   private meterProbesGroup = new THREE.Group();
   private redProbeGroup!: THREE.Group;
   private blackProbeGroup!: THREE.Group;
+  private redProbeSelectRing!: THREE.Mesh;
+  private blackProbeSelectRing!: THREE.Mesh;
+  private meterProbeHitMeshes: THREE.Mesh[] = [];
   private meterRedPadId: string | null = null;
   private meterBlackPadId: string | null = null;
+  private meterActiveSlot: 'red' | 'black' = 'red';
 
   private particlesGroup = new THREE.Group();
   private particles: ParticleItem[] = [];
@@ -435,11 +440,38 @@ export class DroneWorkbench3D {
     guard.position.y = 0.8;
     tiltPivot.add(guard);
 
+    // Bright selection halo collar showing which probe (+ or -) is currently active & movable
+    const selectRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.045, 10, 24),
+      new THREE.MeshBasicMaterial({
+        color: polarity === 'red' ? '#facc15' : '#38bdf8',
+      }),
+    );
+    selectRing.rotation.x = Math.PI / 2;
+    selectRing.position.y = 0.82;
+    selectRing.visible = polarity === this.meterActiveSlot;
+    tiltPivot.add(selectRing);
+    if (polarity === 'red') {
+      this.redProbeSelectRing = selectRing;
+    } else {
+      this.blackProbeSelectRing = selectRing;
+    }
+
     // Insulated UNI-T probe pen handle
     const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.1, 1.55, 14), bodyMat);
     handle.position.y = 1.62;
     handle.castShadow = true;
     tiltPivot.add(handle);
+
+    // Generous invisible touch target on the upper probe handle + badge so tapping a 3D probe selects it independently
+    const probeHit = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.3, 1.95, 10),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    probeHit.position.y = 1.75;
+    probeHit.userData = { meterProbe: polarity };
+    tiltPivot.add(probeHit);
+    this.meterProbeHitMeshes.push(probeHit);
 
     // Crisp polarity badge cap (+ or -) at top of probe pen
     const capCanvas = document.createElement('canvas');
@@ -481,9 +513,20 @@ export class DroneWorkbench3D {
     this.meterProbesGroup.add(this.blackProbeGroup);
   }
 
-  setMultimeterProbes(redPadId: string | null, blackPadId: string | null): void {
+  setMultimeterProbes(
+    redPadId: string | null,
+    blackPadId: string | null,
+    activeSlot: 'red' | 'black' = this.meterActiveSlot,
+  ): void {
     this.meterRedPadId = redPadId;
     this.meterBlackPadId = blackPadId;
+    this.meterActiveSlot = activeSlot;
+    if (this.redProbeSelectRing) {
+      this.redProbeSelectRing.visible = activeSlot === 'red';
+    }
+    if (this.blackProbeSelectRing) {
+      this.blackProbeSelectRing.visible = activeSlot === 'black';
+    }
     this.syncMultimeterProbePositions();
     this.refreshPadHighlights();
   }
@@ -2109,6 +2152,21 @@ export class DroneWorkbench3D {
       }
       this.callbacks.onEmptyTap();
       return;
+    }
+
+    if (this.toolMode === 'probe' && this.callbacks.onMeterProbeTap) {
+      const visibleProbeHits = this.meterProbeHitMeshes.filter((m) => {
+        const slot = m.userData.meterProbe as 'red' | 'black';
+        return slot === 'red' ? this.redProbeGroup.visible : this.blackProbeGroup.visible;
+      });
+      if (visibleProbeHits.length > 0) {
+        const probeHits = this.raycaster.intersectObjects(visibleProbeHits, false);
+        if (probeHits.length > 0) {
+          const slot = probeHits[0].object.userData.meterProbe as 'red' | 'black';
+          this.callbacks.onMeterProbeTap(slot);
+          return;
+        }
+      }
     }
 
     // Prioritize solder pads first

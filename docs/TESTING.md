@@ -15,18 +15,18 @@ cd web && npm ci && npm run typecheck && npm test && npm run build
 cd android && gradle testDebugUnitTest assembleDebug --no-daemon
 ```
 
-## 2. QA Gate Status (`v0.8.0-mvp` — Drone Build, branch `feat/v0.8-betaflight-6s-cap-awg-exam`)
+## 2. QA Gate Status (`v0.9.0-mvp` — Drone Build, branch `feat/v0.9-ut136b-draggable-mini-probes`)
 
 | Gate | Check | Status | Evidence Label | Observed Result |
 | --- | --- | --- | --- | --- |
-| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html`, CSS, JS — 192.89 kB gzipped). |
-| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`Drone Build`, `versionCode 10`, `0.8.0-mvp`, local SHA-256 `a9eac22c88f3bd957224ef14049bb794eadcb0ba423350d393dac27fa15d037b`). |
+| A — Source/build | `web`: `tsc --noEmit` + `vite build` | **PASS** | build verified | 0 TS errors; offline dist bundle (`index.html` 29.80 kB, CSS 36.29 kB, JS 771.94 kB / 194.17 kB gzipped). |
+| A — Source/build | `android`: `gradle assembleDebug` | **PASS** | build verified | 0 warnings/errors; `app-debug.apk` (`Drone Build`, `versionCode 11`, `0.9.0-mvp`, local SHA-256 `45bc701861b819d2c307863febf9dc38c4ecb7a4f55a766d59d4c09db938445a`). |
 | B — Behavior | `web`: `vitest run` (`circuitEngine.test.ts`, `levels.test.ts`) | **PASS** | simulator tested | **25/25 tests passed** covering 6S (`25.20V`) + `1000µF 35V` Low-ESR capacitor polarity & missing-cap warning, `12`/`18`/`28 AWG` ampacity faults, `1A`/`2A`/`OFF` VIFLY smoke stopper live overcurrent trips, Betaflight `Ports`/`CRSF`/`Props-Out`/software motor reversal/`ARM`, 3 Blind Certification Exams, UNI-T UT136B+ probing, and all 14 exercises + Master Reference. |
 | B — Behavior | `android`: `gradle testDebugUnitTest` (`DronePlayConfigTest.kt`) | **PASS** | build verified | Verified `OfflineAssetPolicy` local-only allowlist. |
-| C — Regression | `v0.7.0-mvp` → `v0.8.0-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 9 → 10); existing level IDs & offline `localStorage` state migrate cleanly with default 4S pack & empty `examResults`. |
-| D — Integration | Browser 3D WebGL visual check (`844×390` Landscape — Blind Exam I, 3D Cap, AWG, Betaflight & UT136B+) | **PASS** | simulator tested | 0 console/page errors; visually verified `Exam` tab (3 Blind Exams), hidden spoiler faults & zero red glow in Blind Mode, `4S⇄6S` toggle, `1A/2A/OFF` stopper cycle, all 4 Betaflight Configurator tabs (`Ports`, `Receiver`, `Motors`, `Modes`), visible thin `28 AWG` vs thick `12 AWG` wires, 3D `1000µF 35V` capacitor, and live UNI-T UT136B+ `0.2 Ω` dead short alarm. |
-| E — Physical Device / HIL | Real Android smartphone validation (`v0.8.0-mvp`) | **BLOCKED** | not tested on `v0.8.0-mvp` (`v0.6.0-mvp` tested by user on Android phone) | Re-verify `v0.8.0-mvp` on physical handset in both portrait & landscape before stable release. |
-| F — Delivery | Versioned Debug APK (`0.8.0-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.8.0-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
+| C — Regression | `v0.8.0-mvp` → `v0.9.0-mvp` compatibility | **PASS** | simulator tested | Package ID `com.denberg28.droneplay` preserved (`versionCode` 10 → 11); all `v0.8.0-mvp` Betaflight, 6S/cap, AWG, stopper, Exam, and UT136B+ functionality preserved. |
+| D — Integration | Browser 3D WebGL visual & interactive QA (`844×390` Landscape — Draggable/Minimizable UT136B+ & 3D Probe Glow) | **PASS** | simulator tested | 0 console/page errors; verified Minimize (`274×77px` Mini-LCD strip), touch/mouse pointer drag (`+160px`/`-160px` with viewport clamping), Mini-LCD `V⎓` (`DC 0.00 V`) ↔ `🔊` (`🔊 OL Ω`) mode switching, independent `+`/`−` probe slot toggling, Expand clamping (`224×306`), and glowing yellow active collar ring on 3D `+` Red probe (`final_step_204.png`). |
+| E — Physical Device / HIL | Real Android smartphone validation (`v0.9.0-mvp`) | **BLOCKED** | not tested on `v0.9.0-mvp` (`v0.6.0-mvp` tested by user on Android phone) | Re-verify `v0.9.0-mvp` on physical handset (touch drag, Mini-LCD, 3D probe tap) in both portrait & landscape before stable release. |
+| F — Delivery | Versioned Debug APK (`0.9.0-mvp`), GitHub Actions release pipeline | **PASS** | build verified | Automated `.github/workflows/release.yml` publishes `drone-play-v0.9.0-mvp-debug.apk` + `SHA256SUMS.txt` on tag push. |
 
 ## 3. Physical Android Smartphone Validation Procedure (Gate E — Required Before Stable Release)
 
