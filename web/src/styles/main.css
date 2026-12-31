@@ -1440,7 +1440,7 @@ body {
   color: #991b1b;
 }
 
-/* UI — Authentic UNI-T UT136B+ Digital Multimeter Floating Instrument */
+/* UI — Authentic UNI-T UT136B+ Digital Multimeter Floating Instrument (Draggable + Minimizable) */
 .ut136b-dock {
   position: absolute;
   left: 10px;
@@ -1450,6 +1450,210 @@ body {
   max-height: calc(100vh - 220px);
   overflow-y: auto;
   pointer-events: auto;
+}
+
+.ut136b-dock.minimized {
+  width: min(286px, calc(100vw - 16px));
+  max-height: none;
+  overflow: visible;
+}
+
+.ut136b-dock.dragging {
+  user-select: none;
+  opacity: 0.96;
+}
+
+.ut-drag-grip {
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: -1px;
+  color: #94a3b8;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.ut-draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.ut136b-dock.dragging .ut-draggable,
+.ut136b-dock.dragging .ut-mini-top {
+  cursor: grabbing;
+}
+
+.ut-win-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* UI — Minimized Mini-LCD Multimeter Strip (Reading Screen + DC V + Continuity + +/- Probes) */
+.ut-mini-holster {
+  background: #c81e1e;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid #8f1414;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.34);
+}
+
+.ut-mini-face {
+  background: #262c34;
+  border-radius: 4px;
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #f8fafc;
+}
+
+.ut-mini-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.ut-mini-lcd {
+  flex: 1;
+  min-width: 96px;
+  height: 28px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #b8c7b0;
+  border: 1.5px solid #14181e;
+  border-radius: 3px;
+  color: #161d14;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+
+.ut-mini-lcd.backlit {
+  background: #def8d5;
+  box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.55), 0 0 6px rgba(187, 247, 208, 0.45);
+}
+
+.ut-mini-lcd.lcd-off {
+  background: #8a9586;
+  color: transparent;
+}
+
+.ut-mini-lcd.lcd-danger {
+  background: #fecaca;
+  color: #7f1d1d;
+}
+
+.ut-mini-mode {
+  font-size: 10px;
+  font-weight: 800;
+  opacity: 0.85;
+  align-self: center;
+}
+
+.ut-mini-value {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.1;
+  margin-left: auto;
+}
+
+.ut-mini-unit {
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.ut-mini-mode-btn {
+  height: 26px;
+  min-width: 28px;
+  padding: 0 5px;
+  border: 1px solid #0f172a;
+  border-radius: 3px;
+  background: #38414e;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ut-mini-mode-btn.active {
+  background: #facc15;
+  color: #111827;
+  border-color: #ca8a04;
+}
+
+.ut-mini-probes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.ut-mini-probe {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #1b2028;
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.ut-mini-badge {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.ut-mini-probe.red .ut-mini-badge {
+  background: #dc2626;
+}
+
+.ut-mini-probe.black .ut-mini-badge {
+  background: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.ut-mini-probe.red.active-slot {
+  background: #451414;
+  border-color: #f87171;
+  box-shadow: 0 0 0 1px #f87171;
+  color: #ffffff;
+}
+
+.ut-mini-probe.black.active-slot {
+  background: #0f2942;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px #38bdf8;
+  color: #ffffff;
+}
+
+.ut-mini-pad {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ut-holster {
@@ -1507,17 +1711,19 @@ body {
 }
 
 .ut-close-btn {
-  width: 20px;
-  height: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.09);
   color: #f1f5f9;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .ut-lcd {
@@ -2352,6 +2558,11 @@ body {
     bottom: 8px;
     width: 224px;
     max-height: calc(100vh - 84px);
+  }
+
+  .ut136b-dock.minimized {
+    width: 274px;
+    max-height: none;
   }
 
   .ut-lcd-value {

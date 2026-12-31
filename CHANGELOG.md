@@ -2,6 +2,18 @@
 
 All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
 
+## [0.9.0-mvp] - 2026-12-31 (Test Candidate)
+
+### Added & Improved — Draggable & Minimizable UNI-T UT136B+ Mini-LCD Strip + Independent `+`/`−` 3D Probes
+- **Independent `+` Red & `−` Black Probe Selection (No Unwanted Auto-Swap):**
+  - Locked the active probe (`+ RED` or `− BLK`, clearly badged `MOVE` vs. `HOLD`) across consecutive pad taps once both probes are placed, letting technicians pin `− BLK` on `GND` and walk `+ RED` across `VBAT` → `9V` → `5V` → `3V3` without the black lead jumping. Initial placement still auto-advances once when the opposite lead is unplaced.
+  - Added direct **tap-on-3D-probe selection** (`onMeterProbeTap` in `DroneWorkbench3D.ts`) with invisible cylinder hit zones around each 3D probe handle and a glowing **3D selection collar ring** (`#facc15` yellow on `+ RED`, `#38bdf8` cyan on `− BLK`) showing which lead will move on the next pad tap.
+- **Draggable Multimeter Popup Window (Touch & Mouse):**
+  - Added smooth pointer-capture dragging (`setPointerCapture`) on both the full UT136B+ top header (`#ut-drag-handle`) and the minimized Mini-LCD drag grip (`#ut-mini-drag-handle`), automatically ignoring button taps inside the header and clamping coordinates safely inside the viewport on drag, expand/minimize, and screen rotation/resize.
+- **Minimized "Mini-LCD Strip" Mode (`−` / `⤢`):**
+  - Added a one-tap **`−` Minimize** button on the full UT136B+ faceplate that collapses the meter into a compact **`274×77px`** red-holster **Mini-LCD Strip** (`#ut-mini-bar`) keeping almost the entire 3D workbench visible while probing.
+  - The Mini-LCD Strip exposes only the essential live probing controls: live LCD readout (`#ut-mini-lcd` with backlight/danger styling), one-tap **`V⎓`** (DC Volts) and **`🔊`** (Continuity) mode buttons, independent **`+`** / **`−`** probe selector pills showing active pad names, **`⤢` Expand**, and **`✕` Close**.
+
 ## [0.8.0-mvp] - 2026-12-30 (Test Candidate)
 
 ### Added — Betaflight Configurator Companion, 4S/6S LiPo + Low-ESR 1000µF Capacitor, AWG Ampacity, 1A/2A/OFF Smoke Stopper & Blind Certification Exam Mode

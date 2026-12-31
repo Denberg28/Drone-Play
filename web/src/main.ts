@@ -105,6 +105,7 @@ class DronePlayApp {
 
   // UNI-T UT136B+ Digital Multimeter state
   private meterOpen = false;
+  private meterMinimized = false;
   private meterDial: MultimeterDialMode = 'CONT';
   private meterHold = false;
   private meterBacklight = false;
@@ -112,6 +113,8 @@ class DronePlayApp {
   private meterBlackPadId: string | null = null;
   private meterActiveSlot: 'red' | 'black' = 'red';
   private meterHeldReading: MultimeterReading | null = null;
+  private meterPos: { x: number; y: number } | null = null;
+  private meterDragState: { pointerId: number; offsetX: number; offsetY: number } | null = null;
 
   private txState: RadioTxState = {
     bound: false,
@@ -185,8 +188,20 @@ class DronePlayApp {
   private elRouteStatus = document.getElementById('route-status-text')!;
   private elToast = document.getElementById('bench-toast')!;
 
-  // UNI-T UT136B+ DOM references
+  // UNI-T UT136B+ DOM references (Full + Minimized Mini-LCD)
   private elUtDock = document.getElementById('ut136b-dock')!;
+  private elUtFullHolster = document.getElementById('ut-full-holster')!;
+  private elUtMiniBar = document.getElementById('ut-mini-bar')!;
+  private elUtMiniLcd = document.getElementById('ut-mini-lcd')!;
+  private elUtMiniMode = document.getElementById('ut-mini-mode')!;
+  private elUtMiniValue = document.getElementById('ut-mini-value')!;
+  private elUtMiniUnit = document.getElementById('ut-mini-unit')!;
+  private btnUtMiniVdc = document.getElementById('btn-ut-mini-vdc')!;
+  private btnUtMiniCont = document.getElementById('btn-ut-mini-cont')!;
+  private btnUtMiniRed = document.getElementById('btn-ut-mini-red')!;
+  private btnUtMiniBlack = document.getElementById('btn-ut-mini-black')!;
+  private elUtMiniRedLabel = document.getElementById('ut-mini-red-label')!;
+  private elUtMiniBlackLabel = document.getElementById('ut-mini-black-label')!;
   private elUtLcd = document.getElementById('ut-lcd')!;
   private elUtLcdMode = document.getElementById('ut-lcd-mode')!;
   private elUtLcdHold = document.getElementById('ut-lcd-hold')!;
@@ -221,6 +236,7 @@ class DronePlayApp {
       onWireTap: (wireId) => this.handleWireTap(wireId),
       onBenchWaypointTap: (point) => this.handleBenchWaypointTap(point),
       onEmptyTap: () => this.clearSelection(),
+      onMeterProbeTap: (slot) => this.selectMeterProbeSlot(slot),
     });
 
     window.__dronePlaySetPaused = (paused: boolean) => {
@@ -229,6 +245,7 @@ class DronePlayApp {
     document.addEventListener('visibilitychange', () => {
       this.workbench.setPaused(document.hidden);
     });
+    window.addEventListener('resize', () => this.clampMeterPosition());
 
     // Auto-collapse mission panel on portrait OR compact landscape phones so the 3D workbench gets max room
     if (window.innerWidth <= 680 || window.innerHeight <= 560) {
@@ -413,7 +430,16 @@ class DronePlayApp {
       this.workbench.setServoControl(false, this.servoAngleDeg);
     });
     this.btnMeterToggle.addEventListener('click', () => this.toggleMultimeter());
+    document.getElementById('btn-ut-min')!.addEventListener('click', () => this.setMeterMinimized(true));
+    document.getElementById('btn-ut-expand')!.addEventListener('click', () => this.setMeterMinimized(false));
     document.getElementById('btn-ut-close')!.addEventListener('click', () => this.toggleMultimeter(false));
+    document.getElementById('btn-ut-mini-close')!.addEventListener('click', () => this.toggleMultimeter(false));
+    this.btnUtMiniVdc.addEventListener('click', () => this.setMeterDial('VDC'));
+    this.btnUtMiniCont.addEventListener('click', () => this.setMeterDial('CONT'));
+    this.btnUtMiniRed.addEventListener('click', () => this.selectMeterProbeSlot('red'));
+    this.btnUtMiniBlack.addEventListener('click', () => this.selectMeterProbeSlot('black'));
+    this.bindMultimeterDrag(document.getElementById('ut-drag-handle')!);
+    this.bindMultimeterDrag(document.getElementById('ut-mini-drag-handle')!);
     document.getElementById('btn-ut-select')!.addEventListener('click', () => this.cycleMeterSelect());
     document.getElementById('btn-ut-hold')!.addEventListener('click', () => this.toggleMeterHold());
     document.getElementById('btn-ut-bl')!.addEventListener('click', () => this.toggleMeterBacklight());
@@ -797,7 +823,78 @@ class DronePlayApp {
     });
   }
 
-  /* App — Interactive UNI-T UT136B+ Digital Multimeter with 3D + Red / - Black Probes */
+  /* App — Interactive UNI-T UT136B+ Digital Multimeter (Draggable, Minimizable, Independent +/- Probes) */
+  private bindMultimeterDrag(handleEl: HTMLElement): void {
+    handleEl.addEventListener('pointerdown', (ev) => {
+      if ((ev.target as HTMLElement | null)?.closest('button')) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rect = this.elUtDock.getBoundingClientRect();
+      this.meterDragState = {
+        pointerId: ev.pointerId,
+        offsetX: ev.clientX - rect.left,
+        offsetY: ev.clientY - rect.top,
+      };
+      this.elUtDock.classList.add('dragging');
+      handleEl.setPointerCapture(ev.pointerId);
+    });
+
+    handleEl.addEventListener('pointermove', (ev) => {
+      if (!this.meterDragState || ev.pointerId !== this.meterDragState.pointerId) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.applyMeterPosition(
+        ev.clientX - this.meterDragState.offsetX,
+        ev.clientY - this.meterDragState.offsetY,
+      );
+    });
+
+    const endDrag = (ev: PointerEvent) => {
+      if (!this.meterDragState || ev.pointerId !== this.meterDragState.pointerId) return;
+      this.meterDragState = null;
+      this.elUtDock.classList.remove('dragging');
+      if (handleEl.hasPointerCapture(ev.pointerId)) {
+        handleEl.releasePointerCapture(ev.pointerId);
+      }
+    };
+    handleEl.addEventListener('pointerup', endDrag);
+    handleEl.addEventListener('pointercancel', endDrag);
+  }
+
+  private applyMeterPosition(rawX: number, rawY: number): void {
+    const rect = this.elUtDock.getBoundingClientRect();
+    const w = rect.width || (this.meterMinimized ? 274 : 240);
+    const h = rect.height || (this.meterMinimized ? 68 : 300);
+    const pad = 8;
+    const maxX = Math.max(pad, window.innerWidth - w - pad);
+    const maxY = Math.max(pad, window.innerHeight - h - pad);
+    const x = Math.round(Math.max(pad, Math.min(maxX, rawX)));
+    const y = Math.round(Math.max(pad, Math.min(maxY, rawY)));
+    this.meterPos = { x, y };
+    this.elUtDock.style.left = `${x}px`;
+    this.elUtDock.style.top = `${y}px`;
+    this.elUtDock.style.right = 'auto';
+    this.elUtDock.style.bottom = 'auto';
+  }
+
+  private clampMeterPosition(): void {
+    if (!this.meterOpen || !this.meterPos) return;
+    this.applyMeterPosition(this.meterPos.x, this.meterPos.y);
+  }
+
+  private setMeterMinimized(minimized: boolean): void {
+    this.meterMinimized = minimized;
+    this.elUtDock.classList.toggle('minimized', minimized);
+    this.elUtFullHolster.classList.toggle('hidden', minimized);
+    this.elUtMiniBar.classList.toggle('hidden', !minimized);
+    benchAudio.playPadSelect();
+    androidBridge.hapticTick();
+    if (this.meterPos) {
+      window.requestAnimationFrame(() => this.clampMeterPosition());
+    }
+    this.refreshMultimeterDisplay(false);
+  }
+
   private toggleMultimeter(forceState?: boolean): void {
     const next = typeof forceState === 'boolean' ? forceState : !this.meterOpen;
     this.meterOpen = next;
@@ -814,15 +911,25 @@ class DronePlayApp {
       if (window.innerWidth <= 680 || window.innerHeight <= 560) {
         this.setPanelCollapsed(true);
       }
+      this.elUtDock.classList.toggle('minimized', this.meterMinimized);
+      this.elUtFullHolster.classList.toggle('hidden', this.meterMinimized);
+      this.elUtMiniBar.classList.toggle('hidden', !this.meterMinimized);
       benchAudio.playMeterDialClick();
       androidBridge.hapticTick();
-      this.workbench.setMultimeterProbes(this.meterRedPadId, this.meterBlackPadId);
+      this.workbench.setMultimeterProbes(
+        this.meterRedPadId,
+        this.meterBlackPadId,
+        this.meterActiveSlot,
+      );
       this.refreshMultimeterDisplay(false);
-      this.showToast('UNI-T UT136B+ ready — tap pads to place + Red and − Black probes!');
+      if (this.meterPos) {
+        window.requestAnimationFrame(() => this.clampMeterPosition());
+      }
+      this.showToast('UNI-T UT136B+ ready — drag window, minimize (−), or select +/− probe independently!');
     } else {
       this.meterHold = false;
       this.meterHeldReading = null;
-      this.workbench.setMultimeterProbes(null, null);
+      this.workbench.setMultimeterProbes(null, null, this.meterActiveSlot);
       benchAudio.playPadSelect();
     }
   }
@@ -834,9 +941,13 @@ class DronePlayApp {
     benchAudio.playMeterDialClick();
     androidBridge.hapticTick();
     if (mode === 'OFF') {
-      this.workbench.setMultimeterProbes(null, null);
+      this.workbench.setMultimeterProbes(null, null, this.meterActiveSlot);
     } else {
-      this.workbench.setMultimeterProbes(this.meterRedPadId, this.meterBlackPadId);
+      this.workbench.setMultimeterProbes(
+        this.meterRedPadId,
+        this.meterBlackPadId,
+        this.meterActiveSlot,
+      );
     }
     this.refreshMultimeterDisplay(true);
   }
@@ -872,6 +983,7 @@ class DronePlayApp {
   private toggleMeterBacklight(): void {
     this.meterBacklight = !this.meterBacklight;
     this.elUtLcd.classList.toggle('backlit', this.meterBacklight);
+    this.elUtMiniLcd.classList.toggle('backlit', this.meterBacklight);
     document.getElementById('btn-ut-bl')!.classList.toggle('active-key', this.meterBacklight);
     benchAudio.playPadSelect();
   }
@@ -881,27 +993,38 @@ class DronePlayApp {
     if (this.toolMode !== 'probe') {
       this.setToolMode('probe');
     }
+    this.workbench.setMultimeterProbes(this.meterRedPadId, this.meterBlackPadId, slot);
     benchAudio.playPadSelect();
     androidBridge.hapticTick();
     this.refreshMultimeterDisplay(false);
     this.showToast(
       slot === 'red'
-        ? 'Tap any 3D pad to place + RED (VΩmA) probe'
-        : 'Tap any 3D pad to place − BLACK (COM) probe',
+        ? '+ RED probe selected — tap pads to move + RED independently'
+        : '− BLK probe selected — tap pads to move − BLK independently',
     );
   }
 
   private placeMeterProbe(padId: string): void {
+    // Independent probe control: auto-advance ONLY if the opposite lead isn't placed yet.
+    // Once both leads are placed, the selected probe (+ or -) stays locked so you can walk one lead across pads!
     if (this.meterActiveSlot === 'red') {
       this.meterRedPadId = padId;
-      this.meterActiveSlot = 'black';
+      if (this.meterBlackPadId === null) {
+        this.meterActiveSlot = 'black';
+      }
     } else {
       this.meterBlackPadId = padId;
-      this.meterActiveSlot = 'red';
+      if (this.meterRedPadId === null) {
+        this.meterActiveSlot = 'red';
+      }
     }
     this.meterHold = false;
     this.meterHeldReading = null;
-    this.workbench.setMultimeterProbes(this.meterRedPadId, this.meterBlackPadId);
+    this.workbench.setMultimeterProbes(
+      this.meterRedPadId,
+      this.meterBlackPadId,
+      this.meterActiveSlot,
+    );
     androidBridge.hapticTick();
     this.refreshMultimeterDisplay(true);
   }
@@ -912,7 +1035,11 @@ class DronePlayApp {
     this.meterBlackPadId = tmp;
     this.meterHold = false;
     this.meterHeldReading = null;
-    this.workbench.setMultimeterProbes(this.meterRedPadId, this.meterBlackPadId);
+    this.workbench.setMultimeterProbes(
+      this.meterRedPadId,
+      this.meterBlackPadId,
+      this.meterActiveSlot,
+    );
     benchAudio.playMeterDialClick();
     androidBridge.hapticTick();
     this.refreshMultimeterDisplay(true);
@@ -924,7 +1051,7 @@ class DronePlayApp {
     this.meterActiveSlot = 'red';
     this.meterHold = false;
     this.meterHeldReading = null;
-    this.workbench.setMultimeterProbes(null, null);
+    this.workbench.setMultimeterProbes(null, null, 'red');
     benchAudio.playWireCut();
     this.refreshMultimeterDisplay(false);
   }
@@ -932,10 +1059,11 @@ class DronePlayApp {
   private runQuickXt60Probe(): void {
     this.meterRedPadId = 'esc:bat_pos';
     this.meterBlackPadId = 'esc:bat_neg';
+    this.meterActiveSlot = 'red';
     this.meterHold = false;
     this.meterHeldReading = null;
     this.meterDial = this.powered ? 'VDC' : 'CONT';
-    this.workbench.setMultimeterProbes(this.meterRedPadId, this.meterBlackPadId);
+    this.workbench.setMultimeterProbes(this.meterRedPadId, this.meterBlackPadId, 'red');
 
     if (!this.powered) {
       const res = runContinuityCheck(this.wires);
@@ -952,11 +1080,13 @@ class DronePlayApp {
     this.recomputeAndRender();
   }
 
-  private formatProbePadName(padId: string | null): string {
-    if (!padId) return 'Tap 3D pad…';
+  private formatProbePadName(padId: string | null, compact = false): string {
+    if (!padId) return compact ? 'Tap pad…' : 'Tap 3D pad…';
     const pad = PAD_BY_ID[padId];
     if (!pad) return padId;
-    return `${pad.componentId.toUpperCase()} ${this.padLabel(padId)}`;
+    return compact
+      ? `${pad.componentId.toUpperCase()} ${this.padLabel(padId)}`
+      : `${pad.componentId.toUpperCase()} ${this.padLabel(padId)}`;
   }
 
   private refreshMultimeterDisplay(playAudio: boolean): void {
@@ -990,10 +1120,41 @@ class DronePlayApp {
     this.elUtLcdValue.textContent = reading.lcdPrimary;
     this.elUtLcdUnit.textContent = reading.lcdUnit;
 
-    this.btnUtProbeRed.classList.toggle('active-slot', this.meterActiveSlot === 'red');
-    this.btnUtProbeBlack.classList.toggle('active-slot', this.meterActiveSlot === 'black');
+    // Sync Minimized Mini-LCD Strip (LCD + DC V + Continuity + Independent +/- Probe Pills)
+    const miniModeIcon =
+      this.meterDial === 'VDC'
+        ? 'DC'
+        : this.meterDial === 'CONT'
+          ? '🔊'
+          : this.meterDial === 'OHM'
+            ? 'Ω'
+            : this.meterDial === 'DIODE'
+              ? '▶|'
+              : 'OFF';
+    this.elUtMiniMode.textContent = miniModeIcon;
+    this.elUtMiniValue.textContent = reading.lcdPrimary;
+    this.elUtMiniUnit.textContent = reading.lcdUnit;
+    this.elUtMiniLcd.classList.toggle('backlit', this.meterBacklight);
+    this.elUtMiniLcd.classList.toggle('lcd-off', this.meterDial === 'OFF');
+    this.elUtMiniLcd.classList.toggle('lcd-danger', reading.status === 'danger');
+    this.btnUtMiniVdc.classList.toggle('active', this.meterDial === 'VDC');
+    this.btnUtMiniCont.classList.toggle('active', isResistanceGroup);
+
+    const redActive = this.meterActiveSlot === 'red';
+    this.btnUtProbeRed.classList.toggle('active-slot', redActive);
+    this.btnUtProbeBlack.classList.toggle('active-slot', !redActive);
+    this.btnUtMiniRed.classList.toggle('active-slot', redActive);
+    this.btnUtMiniBlack.classList.toggle('active-slot', !redActive);
+
+    const redTagEl = this.btnUtProbeRed.querySelector('.ut-jack-tag');
+    const blackTagEl = this.btnUtProbeBlack.querySelector('.ut-jack-tag');
+    if (redTagEl) redTagEl.textContent = redActive ? 'MOVE' : 'HOLD';
+    if (blackTagEl) blackTagEl.textContent = !redActive ? 'MOVE' : 'HOLD';
+
     this.elUtRedPadLabel.textContent = this.formatProbePadName(this.meterRedPadId);
     this.elUtBlackPadLabel.textContent = this.formatProbePadName(this.meterBlackPadId);
+    this.elUtMiniRedLabel.textContent = this.formatProbePadName(this.meterRedPadId, true);
+    this.elUtMiniBlackLabel.textContent = this.formatProbePadName(this.meterBlackPadId, true);
 
     this.elUtDetailMsg.textContent = reading.detail;
     this.elUtDetailMsg.className = `ut-detail-msg status-${reading.status}`;

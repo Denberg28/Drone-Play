@@ -219,17 +219,50 @@
         </div>
       </div>
 
-      <!-- Interactive UNI-T UT136B+ Digital Multimeter with 3D + Red / - Black Probes -->
+      <!-- Interactive UNI-T UT136B+ Digital Multimeter (Draggable Full + Minimized Mini-LCD Mode) -->
       <aside id="ut136b-dock" class="ut136b-dock hidden" aria-label="UNI-T UT136B+ Digital Multimeter">
-        <div class="ut-holster">
+        <!-- Minimized Compact Mini-LCD Mode (LCD + DC Volts + Continuity + Independent +/- Probes) -->
+        <div id="ut-mini-bar" class="ut-mini-holster hidden" aria-label="Minimized Multimeter Bar">
+          <div class="ut-mini-face">
+            <div id="ut-mini-drag-handle" class="ut-mini-top" title="Drag multimeter anywhere">
+              <span class="ut-drag-grip" aria-hidden="true">⋮⋮</span>
+              <div id="ut-mini-lcd" class="ut-mini-lcd">
+                <span id="ut-mini-mode" class="ut-mini-mode">🔊</span>
+                <span id="ut-mini-value" class="ut-mini-value">OL</span>
+                <span id="ut-mini-unit" class="ut-mini-unit">Ω</span>
+              </div>
+              <button id="btn-ut-mini-vdc" class="ut-mini-mode-btn" type="button" title="Switch to DC Volts (V⎓)">V⎓</button>
+              <button id="btn-ut-mini-cont" class="ut-mini-mode-btn active" type="button" title="Switch to Continuity (🔊)">🔊</button>
+              <button id="btn-ut-expand" class="ut-close-btn" type="button" aria-label="Expand Multimeter" title="Expand Full UT136B+">⤢</button>
+              <button id="btn-ut-mini-close" class="ut-close-btn" type="button" aria-label="Close Multimeter" title="Close Multimeter">✕</button>
+            </div>
+            <div class="ut-mini-probes">
+              <button id="btn-ut-mini-red" class="ut-mini-probe red active-slot" type="button" title="Select + RED Probe (move independently)">
+                <span class="ut-mini-badge">+</span>
+                <span id="ut-mini-red-label" class="ut-mini-pad">Tap pad…</span>
+              </button>
+              <button id="btn-ut-mini-black" class="ut-mini-probe black" type="button" title="Select − BLK Probe (move independently)">
+                <span class="ut-mini-badge">−</span>
+                <span id="ut-mini-black-label" class="ut-mini-pad">Tap pad…</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Full UNI-T UT136B+ Faceplate -->
+        <div id="ut-full-holster" class="ut-holster">
           <div class="ut-faceplate">
-            <div class="ut-brand-bar">
+            <div id="ut-drag-handle" class="ut-brand-bar ut-draggable" title="Drag multimeter anywhere">
               <div class="ut-brand-left">
+                <span class="ut-drag-grip" aria-hidden="true">⋮⋮</span>
                 <span class="ut-logo">UNI-T</span>
                 <span class="ut-model">UT136B+</span>
               </div>
-              <span class="ut-cat">CAT III 600V</span>
-              <button id="btn-ut-close" class="ut-close-btn" type="button" aria-label="Close Multimeter">✕</button>
+              <span class="ut-cat">CAT III</span>
+              <div class="ut-win-btns">
+                <button id="btn-ut-min" class="ut-close-btn" type="button" aria-label="Minimize Multimeter" title="Minimize to Mini-LCD">−</button>
+                <button id="btn-ut-close" class="ut-close-btn" type="button" aria-label="Close Multimeter" title="Close Multimeter">✕</button>
+              </div>
             </div>
 
             <!-- 4000-Count Backlit LCD Display -->
@@ -266,13 +299,13 @@
               </div>
             </div>
 
-            <!-- Interactive + RED & - BLK Test Lead Probe Controls (VΩmA / COM Jacks) -->
+            <!-- Interactive + RED & - BLK Test Lead Probe Controls (Move Independently) -->
             <div class="ut-probes-panel">
-              <button id="btn-ut-probe-red" class="ut-probe-slot red active-slot" type="button" title="Tap a 3D pad to place Red (+) Probe">
-                <span class="ut-probe-head"><strong>+ RED</strong> <span class="ut-jack-tag">VΩmA</span></span>
+              <button id="btn-ut-probe-red" class="ut-probe-slot red active-slot" type="button" title="Select + RED Probe (stays active until you pick − BLK)">
+                <span class="ut-probe-head"><strong>+ RED</strong> <span class="ut-jack-tag">MOVE</span></span>
                 <span id="ut-red-pad-label" class="ut-probe-pad">Tap 3D pad…</span>
               </button>
-              <button id="btn-ut-probe-black" class="ut-probe-slot black" type="button" title="Tap a 3D pad to place Black (−) Probe">
+              <button id="btn-ut-probe-black" class="ut-probe-slot black" type="button" title="Select − BLK Probe (stays active until you pick + RED)">
                 <span class="ut-probe-head"><strong>− BLK</strong> <span class="ut-jack-tag">COM</span></span>
                 <span id="ut-black-pad-label" class="ut-probe-pad">Tap 3D pad…</span>
               </button>
@@ -285,7 +318,7 @@
             </div>
 
             <div id="ut-detail-msg" class="ut-detail-msg" role="status">
-              Tap a pad to place Red (+) probe, then a second pad for Black (−).
+              Select + RED or − BLK, then tap any 3D solder pad to move that probe independently.
             </div>
 
             <!-- Authentic UT136B+ 3-Jack Bottom Bar -->
