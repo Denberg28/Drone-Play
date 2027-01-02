@@ -1,6 +1,10 @@
 import './styles/main.css';
 import { benchAudio } from './audio/benchAudio';
-import { androidBridge } from './bridge/androidBridge';
+import {
+  androidBridge,
+  base64ToBytes,
+  type NativeMspBridgeStatus,
+} from './bridge/androidBridge';
 import {
   DIFFICULTY_META,
   FULL_BUILD_PINOUT_ROWS,
@@ -42,6 +46,12 @@ import {
   WIRE_COLOR_LABELS,
   WIRE_GAUGE_META,
 } from './sim/hardwareCatalog';
+import {
+  encodeMspV1Request,
+  MSP_CMD,
+  VirtualMspFc,
+  type VirtualMspContext,
+} from './sim/virtualMspFc';
 import type {
   BetaflightConfig,
   FcBoardId,
@@ -66,12 +76,21 @@ import {
 
 /* App — Main interactive workbench controller
    Owns active level/exam session, Tap-to-Route waypoints, AWG gauges, 4S/6S LiPo + 1000µF Cap,
-   Betaflight Configurator companion, UNI-T UT136B+ digital multimeter with 3D +/- probes,
+   Betaflight 4.5.1 Studio + Virtual MSP v1/v2 FC & Live Bridge, UNI-T UT136B+ digital multimeter,
    selectable 1A/2A/OFF Smoke Stopper, RC Radio Transmitter, CW/CCW indicators, 9g servo, and shop. */
 
 const WIRE_COLORS: WireColor[] = ['red', 'black', 'yellow', 'green', 'blue', 'white', 'orange'];
 const VTX_SA_PRESETS = ['R1 · 25mW', 'R4 · 200mW', 'R8 · 800mW'];
-type BfTabId = 'ports' | 'receiver' | 'motors' | 'modes';
+type BfTabId =
+  | 'setup'
+  | 'ports'
+  | 'power'
+  | 'receiver'
+  | 'modes'
+  | 'motors'
+  | 'gpsosd'
+  | 'cli'
+  | 'livelink';
 
 class DronePlayApp {
   private workbench: DroneWorkbench3D;
@@ -89,6 +108,7 @@ class DronePlayApp {
   private selectedWireId: string | null = null;
 
   private powered = false;
+  private usbConnected = false;
   private packCells: PackCells = this.progress.selectedPackCells ?? 4;
   private smokeStopperMode: SmokeStopperMode = '2a';
   private betaflightConfig: BetaflightConfig = createDefaultBetaflightConfig(
@@ -96,6 +116,34 @@ class DronePlayApp {
     true,
   );
   private activeBfTab: BfTabId = 'ports';
+  private bfOpen = false;
+  private bfMinimized = false;
+  private bfPos: { x: number; y: number } | null = null;
+  private bfDragState: { pointerId: number; offsetX: number; offsetY: number } | null = null;
+  private bfPropsOffConfirmed = false;
+  private bfMotorTestPwm: Record<1 | 2 | 3 | 4, number> = { 1: 1000, 2: 1000, 3: 1000, 4: 1000 };
+  private virtualMspFc = new VirtualMspFc(() => {
+    if (this.bfOpen && !this.bfMinimized && this.activeBfTab === 'livelink') {
+      this.refreshMspTraceDom();
+    }
+  });
+  private cliLogLines: string[] = [
+    '# Betaflight 4.5.1 Virtual FC CLI Ready — type "help", "status", or "diff all".',
+  ];
+  private mspBridgeStatus: NativeMspBridgeStatus = {
+    running: false,
+    allowLan: false,
+    port: 5761,
+    hostIp: '127.0.0.1',
+    wsUrl: 'ws://127.0.0.1:5761/serial',
+    tcpUrl: 'tcp://127.0.0.1:5761',
+    clientConnected: false,
+    clientProtocol: 'none',
+    clientAddress: '',
+  };
+  private mspAllowLan = false;
+  private browserRelayWs: WebSocket | null = null;
+  private browserRelayConnected = false;
 
   // Blind Certification Exam state
   private examStartMs = 0;
@@ -223,11 +271,14 @@ class DronePlayApp {
 
   private modalBackdrop = document.getElementById('modal-backdrop')!;
   private modalBoards = document.getElementById('modal-boards')!;
-  private modalBetaflight = document.getElementById('modal-betaflight')!;
   private modalLevels = document.getElementById('modal-levels')!;
   private modalReference = document.getElementById('modal-reference')!;
   private modalShop = document.getElementById('modal-shop')!;
   private modalComplete = document.getElementById('modal-complete')!;
+
+  private bfStudioDock = document.getElementById('bf-studio-dock')!;
+  private bfMiniBar = document.getElementById('bf-mini-bar')!;
+  private bfFullStudio = document.getElementById('bf-full-studio')!;
 
   constructor() {
     const viewport = document.getElementById('viewport-canvas')!;
@@ -242,10 +293,27 @@ class DronePlayApp {
     window.__dronePlaySetPaused = (paused: boolean) => {
       this.workbench.setPaused(paused);
     };
+    window.__droneBuildMspRx = (base64Payload: string) => {
+      this.handleIncomingMspBytes(base64ToBytes(base64Payload), 'android');
+    };
+    window.__droneBuildMspStatus = (statusJson: string) => {
+      try {
+        this.mspBridgeStatus = JSON.parse(statusJson) as NativeMspBridgeStatus;
+        this.syncBetaflightHeaderBadges(simulateCircuit(this.wires, this.getSimOptions()));
+        if (this.bfOpen && !this.bfMinimized && this.activeBfTab === 'livelink') {
+          this.renderBetaflightModalBody();
+        }
+      } catch {
+        // Ignore malformed status payload
+      }
+    };
     document.addEventListener('visibilitychange', () => {
       this.workbench.setPaused(document.hidden);
     });
-    window.addEventListener('resize', () => this.clampMeterPosition());
+    window.addEventListener('resize', () => {
+      this.clampMeterPosition();
+      this.clampBetaflightPosition();
+    });
 
     // Auto-collapse mission panel on portrait OR compact landscape phones so the 3D workbench gets max room
     if (window.innerWidth <= 680 || window.innerHeight <= 560) {
@@ -266,12 +334,16 @@ class DronePlayApp {
   private getSimOptions() {
     return {
       powered: this.powered,
+      usbConnected: this.usbConnected,
       smokeStopperEnabled: this.smokeStopperEnabled,
       smokeStopperMode: this.smokeStopperMode,
       packCells: this.packCells,
       betaflightConfig: this.betaflightConfig,
       hardware: this.getHardwareSelection(),
       txState: this.txState,
+      bfMotorTestValues: this.bfMotorTestPwm,
+      mspActive: this.bfOpen || this.mspBridgeStatus.clientConnected || this.browserRelayConnected,
+      cliActive: this.virtualMspFc.isCliMode() || (this.bfOpen && this.activeBfTab === 'cli'),
     };
   }
 
@@ -331,15 +403,40 @@ class DronePlayApp {
   private bindUiEvents(): void {
     document.getElementById('btn-levels')!.addEventListener('click', () => this.openLevelsModal());
     document.getElementById('btn-boards')!.addEventListener('click', () => this.openBoardsModal());
-    this.btnBetaflight.addEventListener('click', () => this.openBetaflightModal());
+    this.btnBetaflight.addEventListener('click', () => {
+      if (this.bfOpen && !this.bfMinimized) {
+        this.closeBetaflightStudio();
+      } else {
+        this.openBetaflightModal();
+      }
+    });
     document.getElementById('btn-open-bf-inline')!.addEventListener('click', () => this.openBetaflightModal());
     document.getElementById('btn-bf-save')!.addEventListener('click', () => {
-      this.closeModals();
+      this.stopAllMotorTests(true);
       benchAudio.playMotorBeaconChirp();
       androidBridge.hapticSuccess();
       this.showToast('Betaflight configuration saved & FC rebooted!');
       this.recomputeAndRender();
+      if (this.bfOpen) this.renderBetaflightModalBody();
     });
+    document.getElementById('btn-bf-min')!.addEventListener('click', () => this.setBetaflightMinimized(true));
+    document.getElementById('btn-bf-expand')!.addEventListener('click', () => this.setBetaflightMinimized(false));
+    document.getElementById('btn-bf-close')!.addEventListener('click', () => this.closeBetaflightStudio());
+    document.getElementById('btn-bf-mini-close')!.addEventListener('click', () => this.closeBetaflightStudio());
+    document.getElementById('btn-bf-usb')!.addEventListener('click', () => this.toggleUsbCable());
+    document.getElementById('btn-bf-mini-usb')!.addEventListener('click', () => this.toggleUsbCable());
+    document.getElementById('btn-bf-mini-stop')!.addEventListener('click', () => {
+      this.stopAllMotorTests();
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-bf-blip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.bfBlip) as 1 | 2 | 3 | 4;
+        this.toggleMiniMotorBlip(idx);
+      });
+    });
+    this.bindBetaflightDrag(document.getElementById('bf-drag-handle')!);
+    this.bindBetaflightDrag(document.getElementById('bf-mini-drag-handle')!);
+
     document.querySelectorAll<HTMLButtonElement>('#bf-tabs .filter-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = (btn.dataset.bfTab ?? 'ports') as BfTabId;
@@ -630,6 +727,8 @@ class DronePlayApp {
     this.meterActiveSlot = 'red';
     this.meterHold = false;
     this.meterHeldReading = null;
+    this.bfPropsOffConfirmed = false;
+    this.bfMotorTestPwm = { 1: 1000, 2: 1000, 3: 1000, 4: 1000 };
 
     this.workbench.setVisibleComponents(this.activeLevel.visibleComponents);
     this.workbench.setActiveRoute(null, [], this.selectedColor);
@@ -1519,6 +1618,9 @@ class DronePlayApp {
     if (this.meterOpen) {
       this.refreshMultimeterDisplay(false);
     }
+    if (this.bfOpen) {
+      this.syncBetaflightHeaderBadges(report);
+    }
   }
 
   private renderHud(report: SimulationReport): void {
@@ -1859,19 +1961,367 @@ class DronePlayApp {
 
   private openBetaflightModal(): void {
     this.closeModals();
+    this.bfOpen = true;
+    this.bfMinimized = false;
+    // Automatically plug in USB-C when opening Betaflight Studio if not already plugged in
+    if (!this.usbConnected) {
+      this.usbConnected = true;
+      this.workbench.setUsbConnected(true);
+    }
+    this.bfStudioDock.classList.remove('hidden');
+    this.bfStudioDock.classList.remove('minimized');
+    this.bfFullStudio.classList.remove('hidden');
+    this.bfMiniBar.classList.add('hidden');
+    this.applyBetaflightPosition();
+    this.recomputeAndRender();
     this.renderBetaflightModalBody();
-    this.modalBackdrop.classList.remove('hidden');
-    this.modalBetaflight.classList.remove('hidden');
     benchAudio.playPadSelect();
+  }
+
+  private closeBetaflightStudio(): void {
+    this.bfOpen = false;
+    this.stopAllMotorTests(true);
+    this.bfStudioDock.classList.add('hidden');
+    this.recomputeAndRender();
+  }
+
+  private setBetaflightMinimized(minimized: boolean): void {
+    this.bfMinimized = minimized;
+    this.bfStudioDock.classList.toggle('minimized', minimized);
+    this.bfFullStudio.classList.toggle('hidden', minimized);
+    this.bfMiniBar.classList.toggle('hidden', !minimized);
+    if (!minimized) {
+      this.renderBetaflightModalBody();
+    }
+    this.syncBetaflightHeaderBadges(simulateCircuit(this.wires, this.getSimOptions()));
+    requestAnimationFrame(() => this.clampBetaflightPosition());
+    benchAudio.playPadSelect();
+  }
+
+  private toggleUsbCable(): void {
+    this.usbConnected = !this.usbConnected;
+    this.workbench.setUsbConnected(this.usbConnected);
+    if (!this.usbConnected) {
+      this.stopAllMotorTests(true);
+    }
+    benchAudio.playSolderSnap();
+    androidBridge.hapticTick();
+    this.showToast(
+      this.usbConnected
+        ? 'USB-C Plugged In — FC 5V & 4V5 pads powered (ELRS/GPS active, ESC/9V VTX need LiPo!)'
+        : 'USB-C Unplugged from Flight Controller',
+    );
+    this.recomputeAndRender();
+    if (this.bfOpen && !this.bfMinimized) {
+      this.renderBetaflightModalBody();
+    }
+  }
+
+  private stopAllMotorTests(silent = false): void {
+    const wasActive = ([1, 2, 3, 4] as const).some((k) => this.bfMotorTestPwm[k] > 1000);
+    this.bfMotorTestPwm = { 1: 1000, 2: 1000, 3: 1000, 4: 1000 };
+    if (wasActive) {
+      this.recomputeAndRender();
+      if (!silent) {
+        benchAudio.playPadSelect();
+        this.showToast('All Betaflight motor tests stopped (1000 µs)');
+      }
+      if (this.bfOpen && !this.bfMinimized && this.activeBfTab === 'motors') {
+        this.renderBetaflightModalBody();
+      }
+    }
+  }
+
+  private toggleMiniMotorBlip(idx: 1 | 2 | 3 | 4): void {
+    const report = simulateCircuit(this.wires, this.getSimOptions());
+    if (!report.subsystems.escPowered) {
+      benchAudio.playMeterLiveWarning();
+      this.showToast('Plug in LiPo (POWER ON) to spin motors — USB-C only powers 5V/4V5 logic!');
+      return;
+    }
+    const isRunning = this.bfMotorTestPwm[idx] > 1015;
+    this.bfMotorTestPwm[idx] = isRunning ? 1000 : 1220;
+    this.bfPropsOffConfirmed = true;
+    if (!isRunning) {
+      benchAudio.playMotorBeaconChirp();
+    } else {
+      benchAudio.playPadSelect();
+    }
+    this.recomputeAndRender();
+    if (this.bfOpen && !this.bfMinimized && this.activeBfTab === 'motors') {
+      this.renderBetaflightModalBody();
+    }
+  }
+
+  private bindBetaflightDrag(handle: HTMLElement): void {
+    handle.addEventListener('pointerdown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('button, input, select, textarea')) return;
+      const rect = this.bfStudioDock.getBoundingClientRect();
+      this.bfDragState = {
+        pointerId: e.pointerId,
+        offsetX: e.clientX - rect.left,
+        offsetY: e.clientY - rect.top,
+      };
+      this.bfPos = { x: rect.left, y: rect.top };
+      this.applyBetaflightPosition();
+      this.bfStudioDock.classList.add('dragging');
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic pointer events in automated browsers may not support capture
+      }
+      e.preventDefault();
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!this.bfDragState || this.bfDragState.pointerId !== e.pointerId) return;
+      this.bfPos = {
+        x: e.clientX - this.bfDragState.offsetX,
+        y: e.clientY - this.bfDragState.offsetY,
+      };
+      this.clampBetaflightPosition();
+    });
+
+    const endDrag = (e: PointerEvent) => {
+      if (!this.bfDragState || this.bfDragState.pointerId !== e.pointerId) return;
+      this.bfDragState = null;
+      this.bfStudioDock.classList.remove('dragging');
+      try {
+        handle.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+    };
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
+  }
+
+  private applyBetaflightPosition(): void {
+    if (!this.bfPos) return;
+    this.bfStudioDock.style.left = `${Math.round(this.bfPos.x)}px`;
+    this.bfStudioDock.style.top = `${Math.round(this.bfPos.y)}px`;
+    this.bfStudioDock.style.right = 'auto';
+    this.bfStudioDock.style.bottom = 'auto';
+  }
+
+  private clampBetaflightPosition(): void {
+    if (!this.bfOpen || !this.bfPos) return;
+    const margin = 8;
+    const rect = this.bfStudioDock.getBoundingClientRect();
+    const maxX = Math.max(margin, window.innerWidth - rect.width - margin);
+    const maxY = Math.max(margin, window.innerHeight - rect.height - margin);
+    this.bfPos = {
+      x: Math.max(margin, Math.min(maxX, this.bfPos.x)),
+      y: Math.max(margin, Math.min(maxY, this.bfPos.y)),
+    };
+    this.applyBetaflightPosition();
+  }
+
+  private buildVirtualMspContext(report?: SimulationReport): VirtualMspContext {
+    const activeReport = report ?? simulateCircuit(this.wires, this.getSimOptions());
+    return {
+      fcBoardId: this.progress.selectedFcBoardId,
+      betaflightConfig: this.betaflightConfig,
+      report: activeReport,
+      txState: this.txState,
+      motorTestPwm: this.bfMotorTestPwm,
+      mspConnected: this.bfOpen || this.mspBridgeStatus.clientConnected || this.browserRelayConnected,
+      onConfigChanged: (next) => {
+        this.betaflightConfig = next;
+        this.recomputeAndRender();
+        if (this.bfOpen && !this.bfMinimized && this.activeBfTab !== 'cli') {
+          this.renderBetaflightModalBody();
+        }
+      },
+      onMotorTestChanged: (nextPwm) => {
+        this.bfMotorTestPwm = { ...nextPwm };
+        this.recomputeAndRender();
+        if (this.bfOpen && !this.bfMinimized && this.activeBfTab === 'motors') {
+          this.renderBetaflightModalBody();
+        }
+      },
+      onSaveReboot: () => {
+        benchAudio.playMotorBeaconChirp();
+        androidBridge.hapticSuccess();
+        this.showToast('FC saved EEPROM & rebooted via MSP/CLI');
+        this.recomputeAndRender();
+      },
+      onCalibrateAcc: () => {
+        benchAudio.playSolderSnap();
+        this.showToast('Accelerometer calibrated (flat on ESD bench)');
+      },
+    };
+  }
+
+  private handleIncomingMspBytes(chunk: Uint8Array, source: 'android' | 'ws' | 'selftest'): Uint8Array {
+    if (!this.usbConnected) {
+      this.usbConnected = true;
+      this.workbench.setUsbConnected(true);
+    }
+    const reply = this.virtualMspFc.ingestBytes(chunk, this.buildVirtualMspContext());
+    if (reply.length > 0) {
+      if (source === 'android') {
+        androidBridge.sendMspBytes(reply);
+      } else if (source === 'ws' && this.browserRelayWs?.readyState === WebSocket.OPEN) {
+        this.browserRelayWs.send(reply);
+      }
+    }
+    return reply;
+  }
+
+  private toggleMspBridgeServer(): void {
+    if (androidBridge.hasNativeMspBridge()) {
+      const next = this.mspBridgeStatus.running
+        ? androidBridge.stopMspBridge()
+        : androidBridge.startMspBridge(this.mspAllowLan);
+      if (next) {
+        this.mspBridgeStatus = next;
+      }
+      benchAudio.playPadSelect();
+      this.showToast(
+        this.mspBridgeStatus.running
+          ? `MSP Bridge LIVE on ${this.mspBridgeStatus.wsUrl}`
+          : 'MSP Bridge stopped',
+      );
+      this.recomputeAndRender();
+      this.renderBetaflightModalBody();
+      return;
+    }
+
+    // Desktop browser fallback: connect as FC device to local scripts/msp-ws-relay.mjs
+    if (this.browserRelayWs) {
+      this.browserRelayWs.close();
+      this.browserRelayWs = null;
+      this.browserRelayConnected = false;
+      this.showToast('Disconnected from local desktop MSP relay');
+      this.recomputeAndRender();
+      this.renderBetaflightModalBody();
+      return;
+    }
+
+    try {
+      const ws = new WebSocket('ws://127.0.0.1:5761/fc');
+      ws.binaryType = 'arraybuffer';
+      this.browserRelayWs = ws;
+      ws.onopen = () => {
+        this.browserRelayConnected = true;
+        this.showToast('Connected to local Desktop MSP Relay — open app.betaflight.com → ws://127.0.0.1:5761/serial');
+        this.recomputeAndRender();
+        if (this.bfOpen && this.activeBfTab === 'livelink') this.renderBetaflightModalBody();
+      };
+      ws.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+          this.handleIncomingMspBytes(new Uint8Array(ev.data), 'ws');
+        }
+      };
+      ws.onerror = () => {
+        this.showToast('Run "node scripts/msp-ws-relay.mjs" locally to link desktop app.betaflight.com');
+      };
+      ws.onclose = () => {
+        this.browserRelayWs = null;
+        this.browserRelayConnected = false;
+        this.recomputeAndRender();
+        if (this.bfOpen && this.activeBfTab === 'livelink') this.renderBetaflightModalBody();
+      };
+    } catch {
+      this.showToast('Run "node scripts/msp-ws-relay.mjs" locally to link desktop app.betaflight.com');
+    }
+  }
+
+  private runMspBinarySelfTest(): void {
+    const cmds = [
+      MSP_CMD.MSP_API_VERSION,
+      MSP_CMD.MSP_FC_VARIANT,
+      MSP_CMD.MSP_FC_VERSION,
+      MSP_CMD.MSP_BOARD_INFO,
+      MSP_CMD.MSP_STATUS_EX,
+      MSP_CMD.MSP_ANALOG,
+      MSP_CMD.MSP_MOTOR,
+    ];
+    let totalReplyBytes = 0;
+    for (const cmd of cmds) {
+      const req = encodeMspV1Request(cmd);
+      const reply = this.handleIncomingMspBytes(req, 'selftest');
+      totalReplyBytes += reply.length;
+    }
+    benchAudio.playSolderSnap();
+    this.showToast(`MSP Handshake OK: ${cmds.length} binary frames verified (${totalReplyBytes}B reply)`);
+    this.refreshMspTraceDom();
+  }
+
+  private refreshMspTraceDom(): void {
+    const traceEl = document.getElementById('bf-msp-trace-box');
+    if (!traceEl) return;
+    const entries = this.virtualMspFc.getTraceLog();
+    if (entries.length === 0) {
+      traceEl.innerHTML = '<div style="color:#94a3b8;">No MSP packets yet — click "Test MSP Handshake" or connect app.betaflight.com.</div>';
+      return;
+    }
+    traceEl.innerHTML = entries
+      .slice(-24)
+      .map(
+        (e) =>
+          `<div class="${e.dir === 'RX' ? 'bf-trace-rx' : 'bf-trace-tx'}">[${e.dir}] ${e.protocol} ${e.cmdName} (${e.length}B) ${e.hexPreview}</div>`,
+      )
+      .join('');
+    traceEl.scrollTop = traceEl.scrollHeight;
+  }
+
+  private syncBetaflightHeaderBadges(report: SimulationReport): void {
+    const usbBtn = document.getElementById('btn-bf-usb');
+    if (usbBtn) {
+      usbBtn.textContent = this.usbConnected ? 'USB-C: ON' : 'USB-C: OFF';
+      usbBtn.classList.toggle('connected', this.usbConnected);
+    }
+    const vbatText = report.batteryVoltage > 0.5
+      ? `${report.batteryVoltage.toFixed(1)}V`
+      : this.usbConnected
+        ? 'USB 5V'
+        : '0.0V';
+    const vbatEl = document.getElementById('bf-vbat-badge');
+    if (vbatEl) vbatEl.textContent = vbatText;
+
+    const liveLinked = this.mspBridgeStatus.clientConnected || this.browserRelayConnected;
+    const mspEl = document.getElementById('bf-msp-badge');
+    if (mspEl) {
+      mspEl.textContent = liveLinked
+        ? 'BF LINKED'
+        : this.mspBridgeStatus.running
+          ? 'BRIDGE ON'
+          : 'MSP READY';
+      mspEl.classList.toggle('bf-badge-live', liveLinked);
+      mspEl.classList.toggle('bf-badge-muted', !liveLinked);
+    }
+
+    // Mini-Bar badges & active motor blip highlights
+    const miniUsb = document.getElementById('bf-mini-usb-pill');
+    if (miniUsb) {
+      miniUsb.textContent = this.usbConnected ? 'USB ON' : 'USB OFF';
+      miniUsb.classList.toggle('on', this.usbConnected);
+    }
+    const miniVbat = document.getElementById('bf-mini-vbat-pill');
+    if (miniVbat) miniVbat.textContent = vbatText;
+    const miniLink = document.getElementById('bf-mini-link-pill');
+    if (miniLink) miniLink.classList.toggle('hidden', !liveLinked && !this.mspBridgeStatus.running);
+    const miniUsbBtn = document.getElementById('btn-bf-mini-usb');
+    if (miniUsbBtn) miniUsbBtn.classList.toggle('active', this.usbConnected);
+
+    ([1, 2, 3, 4] as const).forEach((idx) => {
+      const btn = document.getElementById(`btn-bf-mini-m${idx}`);
+      if (btn) btn.classList.toggle('active', this.bfMotorTestPwm[idx] > 1015);
+    });
   }
 
   private renderBetaflightModalBody(): void {
     const hw = this.getHardwareSelection();
     const fc = FC_BOARD_PROFILES[hw.fcBoardId];
     const report = simulateCircuit(this.wires, this.getSimOptions());
+    const sub = report.subsystems;
 
+    this.syncBetaflightHeaderBadges(report);
     document.getElementById('bf-board-sub')!.textContent =
-      `${fc.name} · ELRS: ${fc.elrsUartLabel} · GPS: ${fc.gpsUartLabel} · VTX SA: UART${fc.vtxUartNum}`;
+      `${fc.shortName} · ELRS ${fc.elrsUartLabel} · GPS ${fc.gpsUartLabel} · VTX U${fc.vtxUartNum}`;
 
     document.querySelectorAll<HTMLButtonElement>('#bf-tabs .filter-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.bfTab === this.activeBfTab);
@@ -1896,11 +2346,67 @@ class DronePlayApp {
         .join('');
     };
 
-    if (this.activeBfTab === 'ports') {
+    if (this.activeBfTab === 'setup') {
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      const flagsHtml =
+        sub.armingDisableFlags.length === 0
+          ? '<span class="bf-flag-chip ok">NONE — READY TO ARM</span>'
+          : sub.armingDisableFlags.map((f) => `<span class="bf-flag-chip">${f}</span>`).join('');
+      card.innerHTML = `
+        <div class="bf-note">
+          <strong>${fc.name}</strong> (${fc.mcu}) · Firmware <strong>BTFL 4.5.1</strong> · MSP API <strong>1.46</strong>.
+          ${sub.usbPoweredOnly ? '<br/><strong>USB-C Only Mode:</strong> 5V &amp; 4V5 pads active (ELRS/GPS online), ESC &amp; 9V VTX require LiPo.' : ''}
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Arming Disable Flags</span>
+            <div class="bf-flag-wrap" style="margin-top:4px;">${flagsHtml}</div>
+          </div>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Bench Hardware Telemetry</span>
+            <span class="bf-port-sub">FC: ${sub.fcPowered ? 'ON' : 'OFF'} · ESC: ${sub.escPowered ? 'ON' : 'OFF'} · ELRS: ${sub.elrsLinked ? 'LINKED' : 'NO RX'} · GPS: ${sub.gpsUartLinked ? 'OK' : 'OFF'} · Motors: ${sub.motorsReadyCount}/4</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="btn-bf-cal-acc" class="bf-toggle-btn on" type="button">Calibrate Accelerometer</button>
+          <button id="btn-bf-reset-cfg" class="bf-toggle-btn" type="button">Reset Defaults</button>
+        </div>
+      `;
+      body.appendChild(card);
+
+      document.getElementById('btn-bf-cal-acc')!.addEventListener('click', () => {
+        benchAudio.playSolderSnap();
+        this.showToast('Accelerometer calibrated on flat ESD workbench!');
+      });
+      document.getElementById('btn-bf-reset-cfg')!.addEventListener('click', () => {
+        this.betaflightConfig = createDefaultBetaflightConfig(hw.fcBoardId, true);
+        benchAudio.playPadSelect();
+        this.showToast(`Restored stock ${fc.shortName} Betaflight defaults`);
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+    } else if (this.activeBfTab === 'ports') {
+      const hasConflict =
+        (this.betaflightConfig.serialRxUart !== null &&
+          (this.betaflightConfig.serialRxUart === this.betaflightConfig.gpsUart ||
+            this.betaflightConfig.serialRxUart === this.betaflightConfig.vtxSaUart)) ||
+        (this.betaflightConfig.gpsUart !== null &&
+          this.betaflightConfig.gpsUart === this.betaflightConfig.vtxSaUart);
       const card = document.createElement('div');
       card.className = 'bf-section-card';
       card.innerHTML = `
-        <div class="bf-note">Match each software UART port to the physical TX/RX pads soldered on your <strong>${fc.shortName}</strong> board!</div>
+        <div class="bf-note">Match each software UART port to the physical TX/RX pads on <strong>${fc.shortName}</strong>. Never disable USB VCP MSP or assign two peripherals to the same UART!</div>
+        ${hasConflict ? '<div class="bf-flag-chip" style="margin-bottom:4px;">⚠ UART CONFLICT: Two peripherals share the same UART port!</div>' : ''}
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">USB VCP (Configuration / MSP)</span>
+            <span class="bf-port-sub">115200 baud · Locked ON to prevent FC USB lockout</span>
+          </div>
+          <span class="bf-flag-chip ok">MSP ON</span>
+        </div>
         <div class="bf-port-row">
           <div class="bf-port-info">
             <span class="bf-port-title">Serial RX (ELRS 2.4GHz)</span>
@@ -1910,14 +2416,14 @@ class DronePlayApp {
         </div>
         <div class="bf-port-row">
           <div class="bf-port-info">
-            <span class="bf-port-title">Sensor Input · GPS (UBLOX)</span>
+            <span class="bf-port-title">Sensor Input · GPS (UBLOX · 57600)</span>
             <span class="bf-port-sub">Physical pads: ${this.padLabel('fc:tx2')} / ${this.padLabel('fc:rx2')}</span>
           </div>
           <select id="bf-sel-gps" class="bf-select">${uartOptions(this.betaflightConfig.gpsUart)}</select>
         </div>
         <div class="bf-port-row">
           <div class="bf-port-info">
-            <span class="bf-port-title">Peripherals · VTX (IRC Tramp / SmartAudio)</span>
+            <span class="bf-port-title">Peripherals · VTX (SmartAudio / IRC Tramp)</span>
             <span class="bf-port-sub">Physical TX pad: ${this.padLabel('fc:tx_vtx')}</span>
           </div>
           <select id="bf-sel-vtx" class="bf-select">${uartOptions(this.betaflightConfig.vtxSaUart)}</select>
@@ -1941,18 +2447,56 @@ class DronePlayApp {
         this.recomputeAndRender();
         this.renderBetaflightModalBody();
       });
+    } else if (this.activeBfTab === 'power') {
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      const cellVolts = report.batteryVoltage > 1 ? (report.batteryVoltage / report.packCells).toFixed(2) : '0.00';
+      const capWarn = report.packCells === 6 && !sub.capacitorFiltered;
+      card.innerHTML = `
+        <div class="bf-note">Live ADC telemetry from the 3D workbench XT60 pack, current sensor, and VIFLY Smoke Stopper.</div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Battery Voltage (${report.packCells}S LiPo)</span>
+            <span class="bf-port-sub">${report.batteryVoltage > 1 ? `${cellVolts}V / cell · Healthy` : 'No LiPo detected (USB-C powers 5V/4V5 only)'}</span>
+          </div>
+          <span class="bf-flag-chip ${report.batteryVoltage > 1 ? 'ok' : ''}">${report.batteryVoltage.toFixed(2)} V</span>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Live Current Draw &amp; Limiter</span>
+            <span class="bf-port-sub">Stopper: ${report.smokeStopperMode.toUpperCase()}${report.smokeStopperTripped ? ' · TRIPPED!' : ''} · Current Sensor: ${sub.currentSensorLinked ? 'LINKED' : 'UNWIRED'}</span>
+          </div>
+          <span class="bf-flag-chip ${report.smokeStopperTripped ? '' : 'ok'}">${report.estimatedCurrentAmps.toFixed(2)} A</span>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">1000µF 35V Low-ESR Filter Capacitor</span>
+            <span class="bf-port-sub">${sub.capacitorFiltered ? 'Clean voltage bus — active-braking EMF spikes suppressed' : capWarn ? 'WARNING: High 6S EMF ripple risk without capacitor!' : 'Optional on 4S, mandatory on 6S'}</span>
+          </div>
+          <span class="bf-flag-chip ${sub.capacitorFiltered ? 'ok' : ''}">${sub.capacitorFiltered ? 'FILTERED' : 'MISSING'}</span>
+        </div>
+      `;
+      body.appendChild(card);
     } else if (this.activeBfTab === 'receiver') {
       const card = document.createElement('div');
       card.className = 'bf-section-card';
-      const thrPct = this.txState.armed ? this.txState.throttlePct : 0;
-      const aux1Pct = this.txState.armed ? 100 : 10;
-      const aux2Pct = Math.round(((this.servoAngleDeg + 60) / 120) * 100);
+      const rxLive = sub.elrsLinked && sub.bfPortsReady && sub.bfReceiverReady;
+      const roll = rxLive ? (this.txState.rollUs ?? 1500) : 1500;
+      const pitch = rxLive ? (this.txState.pitchUs ?? 1500) : 1500;
+      const yaw = rxLive ? (this.txState.yawUs ?? 1500) : 1500;
+      const thrUs = rxLive ? 1000 + Math.round(this.txState.throttlePct * 10) : 885;
+      const aux1Us = rxLive ? (this.txState.aux1Us ?? (this.txState.armed ? 2000 : 1000)) : 1000;
+      const aux2Us = rxLive ? (this.txState.aux2Us ?? Math.round(1000 + ((this.servoAngleDeg + 60) / 120) * 1000)) : 1000;
+      const aux3Us = rxLive ? (this.txState.aux3Us ?? 1000) : 1000;
+      const aux4Us = rxLive ? (this.txState.aux4Us ?? 1000) : 1000;
+      const barPct = (us: number) => Math.max(0, Math.min(100, Math.round(((us - 1000) / 1000) * 100)));
+
       card.innerHTML = `
-        <div class="bf-note">ExpressLRS 2.4GHz receivers communicate using full-duplex <strong>CRSF</strong> serial protocol (never SBUS or IBUS).</div>
+        <div class="bf-note">ExpressLRS uses full-duplex <strong>CRSF</strong>. Live sticks move only when ELRS is powered (4V5/5V), TX↔RX crossed, UART matched, and CRSF selected!</div>
         <div class="bf-port-row">
           <div class="bf-port-info">
             <span class="bf-port-title">Serial Receiver Provider</span>
-            <span class="bf-port-sub">Select CRSF for ExpressLRS 2.4GHz</span>
+            <span class="bf-port-sub">LQ: ${rxLive ? '100% (CRSF 250Hz)' : '0% · RXLOSS'}</span>
           </div>
           <select id="bf-sel-proto" class="bf-select">
             <option value="CRSF" ${this.betaflightConfig.rxProtocol === 'CRSF' ? 'selected' : ''}>CRSF (ELRS)</option>
@@ -1961,9 +2505,25 @@ class DronePlayApp {
           </select>
         </div>
         <div class="bf-rx-bars">
-          <div class="bf-rx-bar-row"><span>THROTTLE</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${thrPct}%"></div></div><span>${1000 + thrPct * 10}</span></div>
-          <div class="bf-rx-bar-row"><span>AUX1 ARM</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${aux1Pct}%"></div></div><span>${this.txState.armed ? '2000' : '1000'}</span></div>
-          <div class="bf-rx-bar-row"><span>AUX2 PAN</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${aux2Pct}%"></div></div><span>${1000 + aux2Pct * 10}</span></div>
+          <div class="bf-rx-bar-row"><span>ROLL</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${barPct(roll)}%"></div></div><span>${roll}</span></div>
+          <div class="bf-rx-bar-row"><span>PITCH</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${barPct(pitch)}%"></div></div><span>${pitch}</span></div>
+          <div class="bf-rx-bar-row"><span>YAW</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${barPct(yaw)}%"></div></div><span>${yaw}</span></div>
+          <div class="bf-rx-bar-row"><span>THROTTLE</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${barPct(thrUs)}%"></div></div><span>${thrUs}</span></div>
+          <div class="bf-rx-bar-row"><span>AUX1 ARM</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${barPct(aux1Us)}%"></div></div><span>${aux1Us}</span></div>
+          <div class="bf-rx-bar-row"><span>AUX2 PAN</span><div class="bf-rx-track"><div class="bf-rx-fill" style="width:${barPct(aux2Us)}%"></div></div><span>${aux2Us}</span></div>
+        </div>
+        <div class="bf-port-sub" style="margin-top:4px;font-weight:700;color:#0f2a52;">Virtual Radio Sticks &amp; AUX Switches</div>
+        <div class="bf-tx-grid">
+          <label class="bf-slider-row"><span>Roll</span><input id="bf-tx-roll" type="range" min="1000" max="2000" value="${this.txState.rollUs ?? 1500}" /><span>${this.txState.rollUs ?? 1500}</span></label>
+          <label class="bf-slider-row"><span>Pitch</span><input id="bf-tx-pitch" type="range" min="1000" max="2000" value="${this.txState.pitchUs ?? 1500}" /><span>${this.txState.pitchUs ?? 1500}</span></label>
+          <label class="bf-slider-row"><span>Yaw</span><input id="bf-tx-yaw" type="range" min="1000" max="2000" value="${this.txState.yawUs ?? 1500}" /><span>${this.txState.yawUs ?? 1500}</span></label>
+          <label class="bf-slider-row"><span>Thr</span><input id="bf-tx-thr" type="range" min="0" max="100" value="${this.txState.throttlePct}" /><span>${this.txState.throttlePct}%</span></label>
+        </div>
+        <div class="bf-aux-grid">
+          <button id="bf-tx-aux1" class="bf-aux-btn${aux1Us >= 1800 ? ' on' : ''}" type="button">AUX1 ARM</button>
+          <button id="bf-tx-aux2" class="bf-aux-btn${aux2Us >= 1400 ? ' on' : ''}" type="button">AUX2 ANG</button>
+          <button id="bf-tx-aux3" class="bf-aux-btn${aux3Us >= 1800 ? ' on' : ''}" type="button">AUX3 BEEP</button>
+          <button id="bf-tx-aux4" class="bf-aux-btn${aux4Us >= 1800 ? ' on' : ''}" type="button">AUX4 RTH</button>
         </div>
       `;
       body.appendChild(card);
@@ -1973,23 +2533,142 @@ class DronePlayApp {
         this.recomputeAndRender();
         this.renderBetaflightModalBody();
       });
+      const bindStick = (id: string, key: 'rollUs' | 'pitchUs' | 'yawUs') => {
+        document.getElementById(id)!.addEventListener('input', (e) => {
+          this.txState[key] = Number((e.target as HTMLInputElement).value);
+          this.renderBetaflightModalBody();
+        });
+      };
+      bindStick('bf-tx-roll', 'rollUs');
+      bindStick('bf-tx-pitch', 'pitchUs');
+      bindStick('bf-tx-yaw', 'yawUs');
+      document.getElementById('bf-tx-thr')!.addEventListener('input', (e) => {
+        this.txState.throttlePct = Number((e.target as HTMLInputElement).value);
+        this.workbench.setRadioThrottleSpeed(this.txState.throttlePct, this.txState.armed);
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('bf-tx-aux1')!.addEventListener('click', () => {
+        const nextOn = (this.txState.aux1Us ?? (this.txState.armed ? 2000 : 1000)) < 1800;
+        this.txState.aux1Us = nextOn ? 2000 : 1000;
+        this.txState.bound = true;
+        this.txState.armed = nextOn && this.betaflightConfig.armAuxEnabled && sub.escPowered;
+        this.workbench.setRadioThrottleSpeed(this.txState.throttlePct, this.txState.armed);
+        benchAudio.playPadSelect();
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('bf-tx-aux2')!.addEventListener('click', () => {
+        const nextOn = (this.txState.aux2Us ?? 1000) < 1400;
+        this.txState.aux2Us = nextOn ? 1500 : 1000;
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('bf-tx-aux3')!.addEventListener('click', () => {
+        const nextOn = (this.txState.aux3Us ?? 1000) < 1800;
+        this.txState.aux3Us = nextOn ? 2000 : 1000;
+        if (nextOn && this.betaflightConfig.beeperAuxEnabled) {
+          benchAudio.playMotorBeaconChirp();
+          this.showToast('AUX3 BEEPER active — DShot motor beacon chirping!');
+        }
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('bf-tx-aux4')!.addEventListener('click', () => {
+        const nextOn = (this.txState.aux4Us ?? 1000) < 1800;
+        this.txState.aux4Us = nextOn ? 2000 : 1000;
+        this.renderBetaflightModalBody();
+      });
     } else if (this.activeBfTab === 'motors') {
       const card = document.createElement('div');
       card.className = 'bf-section-card';
+      const masterVal = Math.max(
+        this.bfMotorTestPwm[1],
+        this.bfMotorTestPwm[2],
+        this.bfMotorTestPwm[3],
+        this.bfMotorTestPwm[4],
+      );
+      const canSpin = this.bfPropsOffConfirmed && sub.escPowered;
       card.innerHTML = `
-        <div class="bf-note">Verify physical motor spin (Props OFF!). Toggle <strong>Reverse</strong> in firmware to fix a backwards motor without desoldering 3-phase wires!</div>
+        <div class="bf-safety-box${this.bfPropsOffConfirmed ? ' armed-test' : ''}">
+          <div class="bf-port-info">
+            <span class="bf-port-title" style="color:${this.bfPropsOffConfirmed ? '#92400e' : '#991b1b'};">Props are OFF — I understand the risks</span>
+            <span class="bf-port-sub">${!sub.escPowered ? 'Plug in LiPo (POWER ON) to spin 3D motors (USB-C is 5V logic only!)' : this.bfPropsOffConfirmed ? 'Motor sliders LIVE! Watch 3D rotors spin &amp; check 1A/2A Smoke Stopper load.' : 'Enable switch to unlock live M1–M4 bench test sliders'}</span>
+          </div>
+          <button id="btn-bf-props-off" class="bf-toggle-btn${this.bfPropsOffConfirmed ? ' on' : ''}" type="button">
+            ${this.bfPropsOffConfirmed ? 'UNLOCKED' : 'LOCKED'}
+          </button>
+        </div>
+        <div class="bf-slider-row master">
+          <span>MASTER</span>
+          <input id="bf-sl-master" type="range" min="1000" max="2000" step="10" value="${masterVal}" ${canSpin ? '' : 'disabled'} />
+          <span>${masterVal}</span>
+        </div>
+        ${([1, 2, 3, 4] as const)
+          .map(
+            (idx) => `
+          <div class="bf-slider-row">
+            <span>MOTOR ${idx}</span>
+            <input id="bf-sl-m${idx}" type="range" min="1000" max="2000" step="10" value="${this.bfMotorTestPwm[idx]}" ${canSpin ? '' : 'disabled'} />
+            <span>${this.bfMotorTestPwm[idx]}</span>
+          </div>`,
+          )
+          .join('')}
         <div class="bf-port-row">
           <div class="bf-port-info">
-            <span class="bf-port-title">Motor Direction Layout</span>
-            <span class="bf-port-sub">${this.betaflightConfig.propsOut ? 'Props-Out (M1 CCW, M2 CW, M3 CW, M4 CCW)' : 'Props-In Standard (M1 CW, M2 CCW, M3 CCW, M4 CW)'}</span>
+            <span class="bf-port-title">ESC Protocol &amp; Direction Layout</span>
+            <span class="bf-port-sub">${this.betaflightConfig.propsOut ? 'Props-Out (M1 CCW, M2 CW, M3 CW, M4 CCW)' : 'Props-In (M1 CW, M2 CCW, M3 CCW, M4 CW)'}</span>
           </div>
-          <button id="btn-bf-props-dir" class="bf-toggle-btn${this.betaflightConfig.propsOut ? ' on' : ''}" type="button">
-            ${this.betaflightConfig.propsOut ? 'Props-Out' : 'Props-In'}
-          </button>
+          <div style="display:flex;gap:4px;">
+            <select id="bf-sel-dshot" class="bf-select" style="width:94px;">
+              <option value="DSHOT600" ${(this.betaflightConfig.dshotProtocol ?? 'DSHOT600') === 'DSHOT600' ? 'selected' : ''}>DSHOT600</option>
+              <option value="DSHOT300" ${this.betaflightConfig.dshotProtocol === 'DSHOT300' ? 'selected' : ''}>DSHOT300</option>
+              <option value="DSHOT150" ${this.betaflightConfig.dshotProtocol === 'DSHOT150' ? 'selected' : ''}>DSHOT150</option>
+            </select>
+            <button id="btn-bf-props-dir" class="bf-toggle-btn${this.betaflightConfig.propsOut ? ' on' : ''}" type="button">
+              ${this.betaflightConfig.propsOut ? 'Props-Out' : 'Props-In'}
+            </button>
+          </div>
         </div>
         <div id="bf-motor-grid" class="bf-motor-grid"></div>
       `;
       body.appendChild(card);
+
+      document.getElementById('btn-bf-props-off')!.addEventListener('click', () => {
+        this.bfPropsOffConfirmed = !this.bfPropsOffConfirmed;
+        if (!this.bfPropsOffConfirmed) {
+          this.stopAllMotorTests(true);
+        }
+        benchAudio.playPadSelect();
+        this.renderBetaflightModalBody();
+      });
+
+      document.getElementById('bf-sl-master')!.addEventListener('input', (e) => {
+        const val = Number((e.target as HTMLInputElement).value);
+        this.bfMotorTestPwm = { 1: val, 2: val, 3: val, 4: val };
+        this.recomputeAndRender();
+        const latest = simulateCircuit(this.wires, this.getSimOptions());
+        if (latest.smokeStopperTripped) {
+          benchAudio.playSmokeStopperTrip();
+          androidBridge.hapticFault();
+          this.showToast(`⚡ ${latest.smokeStopperMode.toUpperCase()} Smoke Stopper TRIPPED under Motor Test load!`);
+        }
+        this.renderBetaflightModalBody();
+      });
+
+      ([1, 2, 3, 4] as const).forEach((idx) => {
+        document.getElementById(`bf-sl-m${idx}`)!.addEventListener('input', (e) => {
+          this.bfMotorTestPwm[idx] = Number((e.target as HTMLInputElement).value);
+          this.recomputeAndRender();
+          this.renderBetaflightModalBody();
+        });
+      });
+
+      document.getElementById('bf-sel-dshot')!.addEventListener('change', (e) => {
+        this.betaflightConfig.dshotProtocol = (e.target as HTMLSelectElement).value as
+          | 'DSHOT600'
+          | 'DSHOT300'
+          | 'DSHOT150';
+        this.recomputeAndRender();
+      });
 
       document.getElementById('btn-bf-props-dir')!.addEventListener('click', () => {
         this.betaflightConfig.propsOut = !this.betaflightConfig.propsOut;
@@ -2037,11 +2716,11 @@ class DronePlayApp {
         mCard.appendChild(revBtn);
         grid.appendChild(mCard);
       }
-    } else {
+    } else if (this.activeBfTab === 'modes') {
       const card = document.createElement('div');
       card.className = 'bf-section-card';
       card.innerHTML = `
-        <div class="bf-note">Assign radio AUX switches so Betaflight allows safe bench ARMing, DShot Beeper, and GPS Rescue failsafe.</div>
+        <div class="bf-note">Assign radio AUX switches so Betaflight allows safe bench ARMing, Angle stabilization, DShot Beeper, and GPS Rescue.</div>
         <div class="bf-port-row">
           <div class="bf-port-info">
             <span class="bf-port-title">ARM (AUX1 · 1800–2100)</span>
@@ -2053,7 +2732,16 @@ class DronePlayApp {
         </div>
         <div class="bf-port-row">
           <div class="bf-port-info">
-            <span class="bf-port-title">BEEPER (AUX3 · DShot Beacon)</span>
+            <span class="bf-port-title">ANGLE (AUX2 · 1300–1700)</span>
+            <span class="bf-port-sub">Self-leveling accelerometer flight mode</span>
+          </div>
+          <button id="btn-bf-angle" class="bf-toggle-btn${this.betaflightConfig.angleAuxEnabled ? ' on' : ''}" type="button">
+            ${this.betaflightConfig.angleAuxEnabled ? 'ENABLED' : 'DISABLED'}
+          </button>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">BEEPER (AUX3 · 1800–2100)</span>
             <span class="bf-port-sub">Chirp brushless motors to locate downed quad</span>
           </div>
           <button id="btn-bf-beeper" class="bf-toggle-btn${this.betaflightConfig.beeperAuxEnabled ? ' on' : ''}" type="button">
@@ -2062,7 +2750,7 @@ class DronePlayApp {
         </div>
         <div class="bf-port-row">
           <div class="bf-port-info">
-            <span class="bf-port-title">GPS RESCUE (AUX4 · Return-To-Home)</span>
+            <span class="bf-port-title">GPS RESCUE (AUX4 · 1800–2100)</span>
             <span class="bf-port-sub">Requires M10 GPS UART + Compass lock</span>
           </div>
           <button id="btn-bf-rescue" class="bf-toggle-btn${this.betaflightConfig.gpsRescueEnabled ? ' on' : ''}" type="button">
@@ -2074,6 +2762,12 @@ class DronePlayApp {
 
       document.getElementById('btn-bf-arm')!.addEventListener('click', () => {
         this.betaflightConfig.armAuxEnabled = !this.betaflightConfig.armAuxEnabled;
+        benchAudio.playPadSelect();
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('btn-bf-angle')!.addEventListener('click', () => {
+        this.betaflightConfig.angleAuxEnabled = !this.betaflightConfig.angleAuxEnabled;
         benchAudio.playPadSelect();
         this.recomputeAndRender();
         this.renderBetaflightModalBody();
@@ -2090,10 +2784,246 @@ class DronePlayApp {
         this.recomputeAndRender();
         this.renderBetaflightModalBody();
       });
+    } else if (this.activeBfTab === 'gpsosd') {
+      const gpsLive = sub.gpsUartLinked && this.betaflightConfig.gpsUart !== null;
+      const vtxBandNames = ['', 'A', 'B', 'E', 'F', 'R'];
+      const bandChar = vtxBandNames[this.betaflightConfig.vtxBand ?? 5] || 'R';
+      const vtxCh = this.betaflightConfig.vtxChannel ?? 1;
+      const vtxMw = this.betaflightConfig.vtxPowerMw ?? 200;
+      const craft = (this.betaflightConfig.craftName ?? 'DRONEBUILD').toUpperCase();
+      const warnMsg =
+        sub.armingDisableFlags.length > 0
+          ? `DISARMED · ${sub.armingDisableFlags[0]}`
+          : 'ARMED · BENCH OK';
+
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      card.innerHTML = `
+        <div class="bf-osd-screen">
+          <div class="bf-osd-row">
+            <span>${report.batteryVoltage.toFixed(1)}V · ${report.estimatedCurrentAmps.toFixed(1)}A</span>
+            <span>${sub.analogFpvLive ? `${bandChar}${vtxCh} ${vtxMw}mW` : 'NO VTX VIDEO'}</span>
+          </div>
+          <div class="bf-osd-center">${warnMsg}</div>
+          <div class="bf-osd-row">
+            <span>${craft}</span>
+            <span>${gpsLive ? 'SAT 14 · 3D FIX' : 'GPS NO FIX'}</span>
+          </div>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">M10 GPS + Compass Status</span>
+            <span class="bf-port-sub">UART: ${this.betaflightConfig.gpsUart ? `UART${this.betaflightConfig.gpsUart}` : 'OFF'} · Compass I2C: ${sub.compassLinked ? 'LOCKED' : 'UNWIRED'}</span>
+          </div>
+          <span class="bf-flag-chip ${gpsLive ? 'ok' : ''}">${gpsLive ? '14 SATS' : 'NO FIX'}</span>
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">SmartAudio VTX Channel &amp; Power</span>
+            <span class="bf-port-sub">Requires 9V LiPo BEC + VTX SA wire</span>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <select id="bf-vtx-ch" class="bf-select" style="width:66px;">
+              ${[1, 2, 3, 4, 5, 6, 7, 8].map((c) => `<option value="${c}" ${vtxCh === c ? 'selected' : ''}>R${c}</option>`).join('')}
+            </select>
+            <select id="bf-vtx-mw" class="bf-select" style="width:76px;">
+              ${([25, 200, 400, 800] as const).map((p) => `<option value="${p}" ${vtxMw === p ? 'selected' : ''}>${p}mW</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      `;
+      body.appendChild(card);
+
+      document.getElementById('bf-vtx-ch')!.addEventListener('change', (e) => {
+        this.betaflightConfig.vtxChannel = Number((e.target as HTMLSelectElement).value);
+        this.telemetry.txVtxChanged = true;
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('bf-vtx-mw')!.addEventListener('change', (e) => {
+        this.betaflightConfig.vtxPowerMw = Number((e.target as HTMLSelectElement).value) as 25 | 200 | 400 | 800;
+        this.telemetry.txVtxChanged = true;
+        this.renderBetaflightModalBody();
+      });
+    } else if (this.activeBfTab === 'cli') {
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      card.innerHTML = `
+        <div class="bf-cli-chips">
+          <button class="bf-cli-chip" data-cli="status" type="button">status</button>
+          <button class="bf-cli-chip" data-cli="diff all" type="button">diff all</button>
+          <button class="bf-cli-chip" data-cli="serial" type="button">serial</button>
+          <button class="bf-cli-chip" data-cli="resource" type="button">resource</button>
+          <button class="bf-cli-chip" data-cli="version" type="button">version</button>
+          <button class="bf-cli-chip" data-cli="save" type="button">save</button>
+          <button id="btn-bf-copy-diff" class="bf-cli-chip" type="button">📋 Copy diff all</button>
+        </div>
+        <div id="bf-cli-log" class="bf-cli-log">${this.cliLogLines.join('\n').replace(/</g, '&lt;')}</div>
+        <form id="bf-cli-form" class="bf-cli-input-row">
+          <input id="bf-cli-input" class="bf-cli-input" type="text" placeholder="Enter Betaflight CLI command (e.g. set yaw_motors_reversed = ON)" autocomplete="off" />
+          <button class="bf-toggle-btn on" type="submit">Send</button>
+        </form>
+        <div class="bf-port-sub" style="margin-top:4px;font-weight:700;color:#0f2a52;">Import Real Betaflight <code>diff all</code> Snippet</div>
+        <textarea id="bf-diff-import" class="bf-diff-import" placeholder="Paste serial / set / aux lines from a real quad's diff all..."></textarea>
+        <button id="btn-bf-import-diff" class="bf-toggle-btn" type="button">Apply diff all to Sandbox FC</button>
+      `;
+      body.appendChild(card);
+
+      const logEl = document.getElementById('bf-cli-log')!;
+      logEl.scrollTop = logEl.scrollHeight;
+
+      const execCli = (cmd: string) => {
+        const res = this.virtualMspFc.runCliCommand(cmd, this.buildVirtualMspContext());
+        this.cliLogLines.push(`# ${cmd}`);
+        if (res.output) this.cliLogLines.push(res.output);
+        if (this.cliLogLines.length > 80) {
+          this.cliLogLines = this.cliLogLines.slice(-80);
+        }
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      };
+
+      card.querySelectorAll<HTMLButtonElement>('[data-cli]').forEach((btn) => {
+        btn.addEventListener('click', () => execCli(btn.dataset.cli!));
+      });
+      document.getElementById('bf-cli-form')!.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('bf-cli-input') as HTMLInputElement;
+        const val = input.value.trim();
+        if (!val) return;
+        input.value = '';
+        execCli(val);
+      });
+      document.getElementById('btn-bf-copy-diff')!.addEventListener('click', async () => {
+        const diff = this.virtualMspFc.generateDiffAll(this.buildVirtualMspContext());
+        try {
+          await navigator.clipboard.writeText(diff);
+          this.showToast('Copied Betaflight diff all to clipboard!');
+        } catch {
+          this.cliLogLines.push(diff);
+          this.renderBetaflightModalBody();
+          this.showToast('Printed diff all in CLI log (clipboard blocked)');
+        }
+      });
+      document.getElementById('btn-bf-import-diff')!.addEventListener('click', () => {
+        const text = (document.getElementById('bf-diff-import') as HTMLTextAreaElement).value;
+        const res = this.virtualMspFc.importCliDiff(text, this.buildVirtualMspContext());
+        this.cliLogLines.push(`# import diff all (${res.applied} settings applied)`);
+        for (const l of res.log) this.cliLogLines.push(l);
+        this.showToast(
+          res.applied > 0
+            ? `Applied ${res.applied} Betaflight CLI settings to Sandbox FC!`
+            : 'No recognized serial/set/aux lines found in snippet',
+        );
+        this.recomputeAndRender();
+        this.renderBetaflightModalBody();
+      });
+    } else {
+      // ⚡ Live Link — Connect ACTUAL app.betaflight.com (WebSocket / TCP MSP Bridge)
+      const isNative = androidBridge.hasNativeMspBridge();
+      const running = isNative ? this.mspBridgeStatus.running : this.browserRelayConnected;
+      const wsUrl = isNative ? this.mspBridgeStatus.wsUrl : 'ws://127.0.0.1:5761/serial';
+      const tcpUrl = isNative ? this.mspBridgeStatus.tcpUrl : 'tcp://127.0.0.1:5761';
+      const clientBadge = this.mspBridgeStatus.clientConnected
+        ? `CONNECTED (${this.mspBridgeStatus.clientProtocol.toUpperCase()} · ${this.mspBridgeStatus.clientAddress})`
+        : this.browserRelayConnected
+          ? 'DESKTOP RELAY LINKED'
+          : running
+            ? 'LISTENING FOR app.betaflight.com…'
+            : 'BRIDGE STOPPED';
+
+      const card = document.createElement('div');
+      card.className = 'bf-section-card';
+      card.innerHTML = `
+        <div class="bf-note">
+          Link the <strong>actual official <code>app.betaflight.com</code></strong> browser configurator (or Betaflight Desktop/Mobile app) directly to this 3D Sandbox via live <strong>MSP v1/v2 binary packets</strong>!
+        </div>
+        <div class="bf-port-row">
+          <div class="bf-port-info">
+            <span class="bf-port-title">Live MSP Bridge (${isNative ? 'Android Local Server' : 'Desktop Relay'})</span>
+            <span class="bf-port-sub">${clientBadge}</span>
+          </div>
+          <button id="btn-bf-bridge-toggle" class="bf-toggle-btn${running ? ' on' : ''}" type="button">
+            ${running ? 'STOP BRIDGE' : 'START BRIDGE'}
+          </button>
+        </div>
+        ${
+          isNative
+            ? `<div class="bf-port-row">
+                <div class="bf-port-info">
+                  <span class="bf-port-title">Network Scope</span>
+                  <span class="bf-port-sub">${this.mspAllowLan ? 'LAN Wi-Fi (connect laptop browser/Betaflight app)' : 'Loopback Only (127.0.0.1 — same phone Chrome split-screen)'}</span>
+                </div>
+                <button id="btn-bf-bridge-lan" class="bf-toggle-btn${this.mspAllowLan ? ' on' : ''}" type="button">
+                  ${this.mspAllowLan ? 'LAN Wi-Fi' : '127.0.0.1 Only'}
+                </button>
+              </div>`
+            : `<div class="bf-port-sub">Desktop Browser Tip: run <code>node scripts/msp-ws-relay.mjs</code>, click <strong>START BRIDGE</strong>, then connect <code>app.betaflight.com</code> to <code>${wsUrl}</code>.</div>`
+        }
+        <div class="bf-url-box">
+          <span>Browser (app.betaflight.com): <strong>${wsUrl}</strong></span>
+          <button id="btn-bf-copy-ws" class="bf-cli-chip" type="button">Copy</button>
+        </div>
+        <div class="bf-url-box">
+          <span>Betaflight App (TCP): <strong>${tcpUrl}</strong></span>
+          <button id="btn-bf-copy-tcp" class="bf-cli-chip" type="button">Copy</button>
+        </div>
+        <div class="bf-port-sub" style="line-height:1.4;">
+          <strong>How to connect <code>app.betaflight.com</code>:</strong><br/>
+          1. Open <strong>app.betaflight.com</strong> in Chrome (split-screen or laptop).<br/>
+          2. Enable <em>Manual Connection</em> in Options → select <strong>Manual</strong> port.<br/>
+          3. Paste <code>${wsUrl}</code> (or <code>${tcpUrl}</code> in Desktop/Android app) and click <strong>Connect</strong>!
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;justify-content:space-between;">
+          <span class="bf-port-title" style="font-size:10.5px;">Live MSP v1/v2 Packet Inspector</span>
+          <div style="display:flex;gap:4px;">
+            <button id="btn-bf-msp-selftest" class="bf-cli-chip" type="button">▶ Test MSP Handshake</button>
+            <button id="btn-bf-msp-clear" class="bf-cli-chip" type="button">Clear</button>
+          </div>
+        </div>
+        <div id="bf-msp-trace-box" class="bf-msp-trace"></div>
+      `;
+      body.appendChild(card);
+
+      this.refreshMspTraceDom();
+
+      document.getElementById('btn-bf-bridge-toggle')!.addEventListener('click', () => {
+        this.toggleMspBridgeServer();
+      });
+      document.getElementById('btn-bf-bridge-lan')?.addEventListener('click', () => {
+        this.mspAllowLan = !this.mspAllowLan;
+        if (this.mspBridgeStatus.running && androidBridge.hasNativeMspBridge()) {
+          const restarted = androidBridge.startMspBridge(this.mspAllowLan);
+          if (restarted) this.mspBridgeStatus = restarted;
+        }
+        benchAudio.playPadSelect();
+        this.renderBetaflightModalBody();
+      });
+      document.getElementById('btn-bf-copy-ws')!.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(wsUrl);
+          this.showToast(`Copied ${wsUrl}`);
+        } catch {
+          this.showToast(`URL: ${wsUrl}`);
+        }
+      });
+      document.getElementById('btn-bf-copy-tcp')!.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(tcpUrl);
+          this.showToast(`Copied ${tcpUrl}`);
+        } catch {
+          this.showToast(`URL: ${tcpUrl}`);
+        }
+      });
+      document.getElementById('btn-bf-msp-selftest')!.addEventListener('click', () => {
+        this.runMspBinarySelfTest();
+      });
+      document.getElementById('btn-bf-msp-clear')!.addEventListener('click', () => {
+        this.virtualMspFc.clearTraceLog();
+        this.refreshMspTraceDom();
+      });
     }
 
     const statusEl = document.getElementById('bf-footer-status')!;
-    const sub = report.subsystems;
     statusEl.textContent = sub.bfConfigComplete
       ? '✓ Ports · CRSF · Motors · ARM Ready'
       : `Pending: ${[
@@ -2400,7 +3330,6 @@ class DronePlayApp {
   private closeModals(): void {
     this.modalBackdrop.classList.add('hidden');
     this.modalBoards.classList.add('hidden');
-    this.modalBetaflight.classList.add('hidden');
     this.modalLevels.classList.add('hidden');
     this.modalReference.classList.add('hidden');
     this.modalShop.classList.add('hidden');

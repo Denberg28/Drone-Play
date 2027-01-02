@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Offline Guarantee: No INTERNET permission is requested.
-         Only VIBRATE is requested for tactile solder/fault haptics. -->
+    <!-- Offline Guarantee: WebView assets remain 100% offline via OfflineAssetPolicy.
+         INTERNET is used strictly to bind the opt-in local loopback/LAN MSP bridge
+         (127.0.0.1:5761 / LAN:5761) so app.betaflight.com can link live to the 3D sandbox.
+         VIBRATE provides tactile solder/fault haptics. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application

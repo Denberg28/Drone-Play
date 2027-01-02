@@ -1428,7 +1428,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     description:
       'ExpressLRS 2.4GHz telemetry receiver. Requires regulated 4V5/5V, GND, and crossed UART (TX↔RX). Never wire to 9V or VBAT.',
     spreadPos: { x: 4.95, y: 0.22, z: -2.05 },
-    stackPos: { x: 3.5, y: 0.7, z: 2.2 },
+    stackPos: { x: 3.35, y: 0.82, z: 2.05 },
     size: { x: 1.7, y: 0.22, z: 2.4 },
     pads: [
       {
@@ -1478,9 +1478,9 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     name: 'HGLRC M100-5883 / Walksnail WS-M181 GPS',
     shortName: 'M10 GPS',
     description:
-      'M10 GNSS + Compass pod directly north of FC. Pin order changes dynamically between HGLRC M100 and Walksnail WS-M181!',
+      'M10 GNSS + Compass pod directly north of FC (stacks onto rear elevated TPU mast). Pin order changes dynamically between HGLRC M100 and Walksnail WS-M181!',
     spreadPos: { x: 0, y: 0.22, z: -6.9 },
-    stackPos: { x: 0, y: 1.5, z: -4.1 },
+    stackPos: { x: -2.05, y: 2.15, z: 3.55 },
     size: { x: 3.2, y: 0.2, z: 2.1 },
     pads: [
       {
@@ -1550,7 +1550,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     description:
       'Low-latency analog FPV camera. Power from regulated 5V & GND (never 9V/VBAT!) and route VID to FC CAM pad for Betaflight OSD.',
     spreadPos: { x: -4.95, y: 0.36, z: -4.85 },
-    stackPos: { x: 0, y: 1.75, z: -2.95 },
+    stackPos: { x: 0, y: 1.65, z: -3.45 },
     size: { x: 1.85, y: 0.68, z: 1.65 },
     pads: [
       {
@@ -1589,7 +1589,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     description:
       '800mW 5.8GHz analog video transmitter with SmartAudio. Power from FC 9V BEC & GND, route VID to FC VTX, and SA to FC TX (T1).',
     spreadPos: { x: 4.95, y: 0.22, z: -5.25 },
-    stackPos: { x: 0, y: 1.25, z: 3.15 },
+    stackPos: { x: 0.75, y: 1.25, z: 3.35 },
     size: { x: 1.9, y: 0.22, z: 2.35 },
     pads: [
       {

@@ -43,6 +43,12 @@ export interface BetaflightConfig {
   armAuxEnabled: boolean;
   beeperAuxEnabled: boolean;
   gpsRescueEnabled: boolean;
+  angleAuxEnabled?: boolean;
+  dshotProtocol?: 'DSHOT600' | 'DSHOT300' | 'DSHOT150';
+  craftName?: string;
+  vtxBand?: number;
+  vtxChannel?: number;
+  vtxPowerMw?: 25 | 200 | 400 | 800;
 }
 
 export interface FcBoardProfile {
@@ -233,6 +239,14 @@ export interface RadioTxState {
   armed: boolean;
   throttlePct: number;
   vtxPresetLabel: string;
+  /** Optional AETR virtual transmitter channels (1000..2000 us, center 1500) */
+  rollUs?: number;
+  pitchUs?: number;
+  yawUs?: number;
+  aux1Us?: number;
+  aux2Us?: number;
+  aux3Us?: number;
+  aux4Us?: number;
 }
 
 export interface MotorStatus {
@@ -249,12 +263,16 @@ export interface MotorStatus {
   /** True when motor is software-reversed in Betaflight Motors tab */
   softwareReversed: boolean;
   spinning: boolean;
+  /** Normalized per-motor spin speed (0..1) driven by armed throttle or Betaflight Motors slider */
+  throttlePct?: number;
   faulted: boolean;
 }
 
 export interface SubsystemStatus {
   batteryAttached: boolean;
   capacitorFiltered: boolean;
+  usbConnected: boolean;
+  usbPoweredOnly: boolean;
   escPowered: boolean;
   fcPowered: boolean;
   bec5vActive: boolean;
@@ -264,6 +282,7 @@ export interface SubsystemStatus {
   currentSensorLinked: boolean;
   motorsReadyCount: number;
   motors: MotorStatus[];
+  motorTestActive: boolean;
   elrsPowered: boolean;
   elrsLinked: boolean;
   txBound: boolean;
@@ -285,11 +304,13 @@ export interface SubsystemStatus {
   bfMotorsAligned: boolean;
   bfModesReady: boolean;
   bfConfigComplete: boolean;
+  armingDisableFlags: string[];
   readyForBenchHover: boolean;
 }
 
 export interface SimulationReport {
   powered: boolean;
+  usbConnected: boolean;
   packCells: PackCells;
   smokeStopperEnabled: boolean;
   smokeStopperMode: SmokeStopperMode;

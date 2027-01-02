@@ -331,6 +331,70 @@
         </div>
       </aside>
 
+      <!-- Floating Draggable & Minimizable Betaflight 4.5.1 Studio + Live MSP Bridge -->
+      <aside id="bf-studio-dock" class="bf-studio-dock hidden" aria-label="Betaflight 4.5 Configurator Studio">
+        <!-- Minimized BF Mini-Bar (Watch 3D motors spin live while testing!) -->
+        <div id="bf-mini-bar" class="bf-mini-bar hidden">
+          <div id="bf-mini-drag-handle" class="bf-mini-top bf-draggable" title="Drag Betaflight bar anywhere">
+            <span class="ut-drag-grip" aria-hidden="true">⋮⋮</span>
+            <span class="bf-mini-brand">BF 4.5</span>
+            <span id="bf-mini-usb-pill" class="bf-mini-pill">USB</span>
+            <span id="bf-mini-vbat-pill" class="bf-mini-pill">0.0V</span>
+            <span id="bf-mini-link-pill" class="bf-mini-pill bf-pill-live hidden">MSP</span>
+            <button id="btn-bf-expand" class="ut-close-btn bf-win-btn" type="button" title="Expand Betaflight Studio" aria-label="Expand Betaflight">⤢</button>
+            <button id="btn-bf-mini-close" class="ut-close-btn bf-win-btn" type="button" title="Close Betaflight Studio" aria-label="Close Betaflight">✕</button>
+          </div>
+          <div class="bf-mini-actions">
+            <button id="btn-bf-mini-usb" class="bf-mini-btn" type="button" title="Plug / Unplug USB-C cable">USB-C</button>
+            <button id="btn-bf-mini-m1" class="bf-mini-btn" type="button" data-bf-blip="1" title="Hold or tap to blip Motor 1">M1</button>
+            <button id="btn-bf-mini-m2" class="bf-mini-btn" type="button" data-bf-blip="2" title="Hold or tap to blip Motor 2">M2</button>
+            <button id="btn-bf-mini-m3" class="bf-mini-btn" type="button" data-bf-blip="3" title="Hold or tap to blip Motor 3">M3</button>
+            <button id="btn-bf-mini-m4" class="bf-mini-btn" type="button" data-bf-blip="4" title="Hold or tap to blip Motor 4">M4</button>
+            <button id="btn-bf-mini-stop" class="bf-mini-btn bf-mini-stop" type="button" title="Stop all motor tests">STOP</button>
+          </div>
+        </div>
+
+        <!-- Full Draggable Betaflight 4.5.1 Studio Window -->
+        <div id="bf-full-studio" class="bf-full-studio">
+          <div id="bf-drag-handle" class="bf-studio-head bf-draggable" title="Drag Betaflight Studio anywhere">
+            <div class="bf-head-left">
+              <span class="ut-drag-grip" aria-hidden="true">⋮⋮</span>
+              <span class="bf-brand-mark">BF</span>
+              <div class="bf-head-titles">
+                <h2 id="bf-heading">Betaflight Studio <span class="bf-ver-tag">4.5.1</span></h2>
+                <p id="bf-board-sub" class="bf-head-sub">SPEEDYBEEF405V4 · MSP API 1.46</p>
+              </div>
+            </div>
+            <div class="bf-head-controls">
+              <button id="btn-bf-usb" class="bf-usb-btn" type="button" title="Plug/Unplug USB-C (powers 5V/4V5 logic without LiPo)">USB-C: OFF</button>
+              <span id="bf-vbat-badge" class="bf-stat-badge">0.0V</span>
+              <span id="bf-msp-badge" class="bf-stat-badge bf-badge-muted">MSP IDLE</span>
+              <button id="btn-bf-min" class="ut-close-btn bf-win-btn" type="button" title="Minimize to Mini-Bar" aria-label="Minimize Betaflight">−</button>
+              <button id="btn-bf-close" class="ut-close-btn bf-win-btn" type="button" title="Close Betaflight Studio" aria-label="Close Betaflight">✕</button>
+            </div>
+          </div>
+
+          <div id="bf-tabs" class="filter-tabs bf-tabs-bar" role="tablist" aria-label="Betaflight Studio Tabs">
+            <button class="filter-tab" data-bf-tab="setup" type="button">Setup</button>
+            <button class="filter-tab active" data-bf-tab="ports" type="button">Ports</button>
+            <button class="filter-tab" data-bf-tab="power" type="button">Power</button>
+            <button class="filter-tab" data-bf-tab="receiver" type="button">Receiver</button>
+            <button class="filter-tab" data-bf-tab="modes" type="button">Modes</button>
+            <button class="filter-tab" data-bf-tab="motors" type="button">Motors</button>
+            <button class="filter-tab" data-bf-tab="gpsosd" type="button">GPS/OSD</button>
+            <button class="filter-tab" data-bf-tab="cli" type="button">CLI</button>
+            <button class="filter-tab bf-tab-link" data-bf-tab="livelink" type="button">⚡ Live Link</button>
+          </div>
+
+          <div id="bf-tab-body" class="bf-studio-body"></div>
+
+          <div class="bf-modal-footer">
+            <span id="bf-footer-status" class="bf-footer-status">Ready</span>
+            <button id="btn-bf-save" class="pill-btn pill-primary" type="button">Save &amp; Reboot FC</button>
+          </div>
+        </div>
+      </aside>
+
       <!-- Live Action Toast Banner -->
       <div id="bench-toast" class="bench-toast hidden" role="status" aria-live="polite"></div>
 
@@ -394,28 +458,6 @@
             <div id="fc-board-list" class="modal-sublist"></div>
             <div class="section-label modal-section-gap">GPS + COMPASS MODULE (REAL PIN ORDERS)</div>
             <div id="gps-module-list" class="modal-sublist"></div>
-          </div>
-        </section>
-
-        <!-- Betaflight Configurator Companion Modal (Ports · Receiver · Motors · Modes) -->
-        <section id="modal-betaflight" class="modal-card hidden" role="dialog" aria-labelledby="bf-heading">
-          <div class="modal-head">
-            <div class="modal-head-text">
-              <h2 id="bf-heading">Betaflight Configurator Companion</h2>
-              <p id="bf-board-sub" class="modal-sub">Configure UART Ports, CRSF Receiver, Motor Direction &amp; ARM Modes.</p>
-            </div>
-            <button class="icon-btn modal-close" type="button" aria-label="Close">✕</button>
-          </div>
-          <div id="bf-tabs" class="filter-tabs" role="tablist" aria-label="Betaflight Tabs">
-            <button class="filter-tab active" data-bf-tab="ports" type="button">Ports</button>
-            <button class="filter-tab" data-bf-tab="receiver" type="button">Receiver</button>
-            <button class="filter-tab" data-bf-tab="motors" type="button">Motors</button>
-            <button class="filter-tab" data-bf-tab="modes" type="button">Modes</button>
-          </div>
-          <div id="bf-tab-body" class="modal-list"></div>
-          <div class="bf-modal-footer">
-            <span id="bf-footer-status" class="bf-footer-status">Ready</span>
-            <button id="btn-bf-save" class="pill-btn pill-primary" type="button">Save &amp; Reboot FC</button>
           </div>
         </section>
 

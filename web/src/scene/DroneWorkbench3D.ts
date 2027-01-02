@@ -116,6 +116,9 @@ export class DroneWorkbench3D {
   private wireVisuals = new Map<string, WireVisual>();
   private wireHitMeshes: THREE.Mesh[] = [];
   private wiresGroup = new THREE.Group();
+  private wireTiesGroup = new THREE.Group();
+  private usbCableGroup = new THREE.Group();
+  private stackBlend = 0;
 
   private waypointMarkersGroup = new THREE.Group();
   private previewLine: THREE.Line | null = null;
@@ -189,6 +192,9 @@ export class DroneWorkbench3D {
     this.buildCarbonFrame();
     this.buildAllHardwareComponents();
     this.scene.add(this.wiresGroup);
+    this.scene.add(this.wireTiesGroup);
+    this.buildUsbCable();
+    this.scene.add(this.usbCableGroup);
     this.scene.add(this.waypointMarkersGroup);
     this.buildMultimeterProbes();
     this.scene.add(this.meterProbesGroup);
@@ -1655,6 +1661,7 @@ export class DroneWorkbench3D {
     }
 
     this.rebuildWires();
+    this.syncUsbCablePosition();
     this.updateHardwareIndicators();
   }
 
@@ -1803,6 +1810,91 @@ export class DroneWorkbench3D {
     this.refreshPadHighlights();
   }
 
+  setUsbConnected(connected: boolean): void {
+    this.usbCableGroup.visible = connected;
+    this.syncUsbCablePosition();
+    this.updateHardwareIndicators();
+  }
+
+  private buildUsbCable(): void {
+    const plugMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
+      metalness: 0.72,
+      roughness: 0.28,
+    });
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: '#0f2a52',
+      roughness: 0.42,
+      metalness: 0.15,
+    });
+    const cordMat = new THREE.MeshStandardMaterial({
+      color: '#1e3a8a',
+      roughness: 0.55,
+      metalness: 0.08,
+    });
+    const ledMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+    });
+
+    // Metallic USB-C tongue + Dark Blue connector housing + live blue USB link LED
+    const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.34), plugMat);
+    tongue.position.set(0.14, 0, 0);
+    this.usbCableGroup.add(tongue);
+
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.22, 0.46), shellMat);
+    housing.position.set(0.62, 0.02, 0);
+    housing.castShadow = true;
+    this.usbCableGroup.add(housing);
+
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.14), ledMat);
+    led.position.set(0.62, 0.14, 0);
+    this.usbCableGroup.add(led);
+
+    const strain = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.36, 10), shellMat);
+    strain.rotation.z = Math.PI / 2;
+    strain.position.set(1.12, 0.02, 0);
+    this.usbCableGroup.add(strain);
+
+    const cordCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(1.26, 0.02, 0),
+      new THREE.Vector3(2.35, 0.06, -0.25),
+      new THREE.Vector3(3.65, -0.1, -0.85),
+      new THREE.Vector3(4.95, -0.16, -1.65),
+    ]);
+    const cordMesh = new THREE.Mesh(new THREE.TubeGeometry(cordCurve, 20, 0.075, 8, false), cordMat);
+    cordMesh.castShadow = true;
+    this.usbCableGroup.add(cordMesh);
+
+    this.usbCableGroup.visible = false;
+  }
+
+  private syncUsbCablePosition(): void {
+    const fcGroup = this.componentGroups.get('fc');
+    if (!fcGroup) return;
+    const profile = FC_BOARD_PROFILES[this.hardware.fcBoardId] ?? FC_BOARD_PROFILES.speedybee_f405_v4;
+    const topY = profile.size.y / 2;
+    if (this.hardware.fcBoardId === 'speedybee_f405_v4') {
+      // SpeedyBee F405 V4 has USB-C on the right edge (+X)
+      this.usbCableGroup.position.set(
+        fcGroup.position.x + profile.size.x / 2 + 0.02,
+        fcGroup.position.y + topY + 0.06,
+        fcGroup.position.z - 0.22,
+      );
+      this.usbCableGroup.rotation.y = 0;
+    } else {
+      // Wing boards have USB-C on the left edge (-X)
+      this.usbCableGroup.position.set(
+        fcGroup.position.x - profile.size.x / 2 - 0.02,
+        fcGroup.position.y + topY + 0.06,
+        fcGroup.position.z - 0.1,
+      );
+      this.usbCableGroup.rotation.y = Math.PI;
+    }
+  }
+
   syncCircuitState(wires: Wire[], report: SimulationReport): void {
     this.currentWires = wires;
     this.currentReport = report;
@@ -1825,7 +1917,7 @@ export class DroneWorkbench3D {
     this.renderer.dispose();
   }
 
-  /* 3D — Wire Geometry Construction (Direct Arch OR Tap-to-Route Waypoint Spline) */
+  /* 3D — Anti-Overlap Parallel Cable Management & Spread-to-Stack Ribbon Router */
 
   private getPadWorldPos(padId: string): THREE.Vector3 {
     const pv = this.padVisuals.get(padId);
@@ -1835,30 +1927,143 @@ export class DroneWorkbench3D {
     return out;
   }
 
-  private createWireCurve(
+  private computeCurrentStackBlend(): number {
+    const fcGroup = this.componentGroups.get('fc');
+    const escGroup = this.componentGroups.get('esc');
+    if (!fcGroup || !escGroup) return this.layout === 'stack' ? 1 : 0;
+    const dy = fcGroup.position.y - escGroup.position.y;
+    return Math.max(0, Math.min(1, dy / 1.15));
+  }
+
+  private getPeripheralTierLift(pairKey: string): number {
+    if (pairKey.includes('battery') || pairKey.includes('cap')) return 0.34;
+    if (pairKey.includes('motor')) return 0.36;
+    if (pairKey === 'esc|fc') return 0.32;
+    if (pairKey.includes('camera')) return 0.5;
+    if (pairKey.includes('servo')) return 0.58;
+    if (pairKey.includes('elrs')) return 0.68;
+    if (pairKey.includes('vtx')) return 0.84;
+    if (pairKey.includes('gps')) return 1.02;
+    return 0.62;
+  }
+
+  private createManagedWireCurve(
     start: THREE.Vector3,
     end: THREE.Vector3,
+    pairKey: string,
+    laneOffset: number,
     waypoints: Vec3[] | undefined,
-    wireIndex: number,
+    stackBlend: number,
   ): THREE.Curve<THREE.Vector3> {
-    // Use custom user-routed waypoints in Spread bench view
-    if (this.layout === 'spread' && waypoints && waypoints.length > 0) {
-      const liftY = 0.62 + (wireIndex % 3) * 0.08;
+    const dx = end.x - start.x;
+    const dz = end.z - start.z;
+    const horizDist = Math.hypot(dx, dz);
+
+    // Perpendicular horizontal unit vector for crisp parallel non-overlapping ribbon lanes
+    const perpX = horizDist > 0.05 ? -dz / horizDist : 1;
+    const perpZ = horizDist > 0.05 ? dx / horizDist : 0;
+    const laneSpacing = pairKey.includes('battery') || pairKey.includes('cap')
+      ? 0.22
+      : pairKey.includes('motor')
+        ? 0.145
+        : pairKey === 'esc|fc'
+          ? 0.055
+          : 0.13;
+    const latX = perpX * laneOffset * laneSpacing;
+    const latZ = perpZ * laneOffset * laneSpacing;
+
+    const managedPoints = (): THREE.Vector3[] => {
+      // 1. FC <-> ESC 8-pin JST-SH Ribbon Harness: folds neatly out the rear stack edge when stacked!
+      if (pairKey === 'esc|fc') {
+        const lower = start.y <= end.y ? start : end;
+        const upper = start.y <= end.y ? end : start;
+        const reversed = start.y > end.y;
+        const exitZ = Math.max(lower.z, upper.z) + 0.25 + stackBlend * 1.15;
+        const midY = (lower.y + upper.y) * 0.5;
+        const spreadArchY = Math.max(lower.y, upper.y) + 0.28 + Math.abs(laneOffset) * 0.015;
+        const p1 = new THREE.Vector3(
+          lower.x,
+          lower.y + 0.12 + (1 - stackBlend) * 0.1,
+          THREE.MathUtils.lerp(lower.z + (upper.z - lower.z) * 0.22, exitZ, stackBlend),
+        );
+        const pMid = new THREE.Vector3(
+          (lower.x + upper.x) * 0.5,
+          THREE.MathUtils.lerp(spreadArchY, midY, stackBlend),
+          THREE.MathUtils.lerp((lower.z + upper.z) * 0.5, exitZ + 0.22, stackBlend),
+        );
+        const p2 = new THREE.Vector3(
+          upper.x,
+          upper.y + 0.12 + (1 - stackBlend) * 0.1,
+          THREE.MathUtils.lerp(upper.z - (upper.z - lower.z) * 0.22, exitZ, stackBlend),
+        );
+        const ordered = [lower.clone(), p1, pMid, p2, upper.clone()];
+        return reversed ? ordered.reverse() : ordered;
+      }
+
+      // 2. Motor 3-Phase Arm-Hugging Cable Bundles (parallel lanes, zero criss-cross)
+      if (pairKey.includes('motor')) {
+        const lift = THREE.MathUtils.lerp(0.36, 0.24, stackBlend) + Math.abs(laneOffset) * 0.025;
+        const q1 = start.clone().lerp(end, 0.25);
+        const mid = start.clone().lerp(end, 0.5);
+        const q3 = start.clone().lerp(end, 0.75);
+        const baseY = Math.max(start.y, end.y);
+        q1.set(q1.x + latX * 0.75, Math.max(start.y + 0.16, baseY + lift * 0.75), q1.z + latZ * 0.75);
+        mid.set(mid.x + latX, baseY + lift, mid.z + latZ);
+        q3.set(q3.x + latX * 0.75, Math.max(end.y + 0.16, baseY + lift * 0.75), q3.z + latZ * 0.75);
+        return [start.clone(), q1, mid, q3, end.clone()];
+      }
+
+      // 3. Heavy XT60 / Low-ESR Cap Leads + Peripheral Bundles with Dedicated Vertical Tiers
+      const baseTier = this.getPeripheralTierLift(pairKey);
+      const distBoost = Math.min(0.65, horizDist * 0.065);
+      const tierY =
+        Math.max(start.y, end.y) +
+        baseTier * THREE.MathUtils.lerp(1.0, 0.78, stackBlend) +
+        distBoost +
+        Math.abs(laneOffset) * 0.03;
+
+      const sStub = new THREE.Vector3(
+        start.x + latX * 0.35,
+        Math.max(start.y + 0.2, tierY * 0.85),
+        start.z + latZ * 0.35,
+      );
+      const mid = new THREE.Vector3(
+        (start.x + end.x) * 0.5 + latX,
+        tierY,
+        (start.z + end.z) * 0.5 + latZ,
+      );
+      const eStub = new THREE.Vector3(
+        end.x + latX * 0.35,
+        Math.max(end.y + 0.2, tierY * 0.85),
+        end.z + latZ * 0.35,
+      );
+      return [start.clone(), sStub, mid, eStub, end.clone()];
+    };
+
+    const autoPts = managedPoints();
+
+    // Smoothly blend custom user-drawn Tap-to-Route waypoints out into clean stacked routing during Spread->Stack!
+    if (waypoints && waypoints.length > 0 && stackBlend < 0.92) {
+      const liftY = 0.58 + Math.abs(laneOffset) * 0.07;
+      const autoMid = autoPts[Math.floor(autoPts.length / 2)];
+      const blendedWaypoints = waypoints.map((wp) =>
+        new THREE.Vector3(
+          THREE.MathUtils.lerp(wp.x, autoMid.x, stackBlend),
+          THREE.MathUtils.lerp(Math.max(wp.y, liftY), autoMid.y, stackBlend),
+          THREE.MathUtils.lerp(wp.z, autoMid.z, stackBlend),
+        ),
+      );
       const pts: THREE.Vector3[] = [
         start.clone(),
-        new THREE.Vector3(start.x, Math.max(start.y + 0.35, liftY), start.z),
-        ...waypoints.map((wp) => new THREE.Vector3(wp.x, Math.max(wp.y, liftY), wp.z)),
-        new THREE.Vector3(end.x, Math.max(end.y + 0.35, liftY), end.z),
+        new THREE.Vector3(start.x, Math.max(start.y + 0.28, liftY), start.z),
+        ...blendedWaypoints,
+        new THREE.Vector3(end.x, Math.max(end.y + 0.28, liftY), end.z),
         end.clone(),
       ];
       return new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.35);
     }
 
-    const mid = start.clone().lerp(end, 0.5);
-    const dist = start.distanceTo(end);
-    const lift = Math.min(2.3, 0.5 + dist * 0.22) + (wireIndex % 3) * 0.12;
-    mid.y = Math.max(start.y, end.y) + lift;
-    return new THREE.QuadraticBezierCurve3(start, mid, end);
+    return new THREE.CatmullRomCurve3(autoPts, false, 'centripetal', 0.35);
   }
 
   private rebuildWires(): void {
@@ -1870,63 +2075,144 @@ export class DroneWorkbench3D {
     this.wireVisuals.clear();
     this.wireHitMeshes = [];
 
-    this.scene.updateMatrixWorld(true);
+    while (this.wireTiesGroup.children.length > 0) {
+      const child = this.wireTiesGroup.children[0] as THREE.Mesh;
+      this.wireTiesGroup.remove(child);
+      child.geometry.dispose();
+      (child.material as THREE.Material).dispose();
+    }
 
-    this.currentWires.forEach((wire, idx) => {
+    this.scene.updateMatrixWorld(true);
+    this.stackBlend = this.computeCurrentStackBlend();
+
+    // Group visible wires by unordered component pair & sort spatially for zero-cross parallel lanes
+    interface VisibleWireMeta {
+      wire: Wire;
+      fromPad: PadDef;
+      toPad: PadDef;
+      pairKey: string;
+      start: THREE.Vector3;
+      end: THREE.Vector3;
+      sortKey: number;
+    }
+
+    const groups = new Map<string, VisibleWireMeta[]>();
+    for (const wire of this.currentWires) {
       const fromPad = PAD_BY_ID[wire.fromPadId];
       const toPad = PAD_BY_ID[wire.toPadId];
-      if (!fromPad || !toPad) return;
+      if (!fromPad || !toPad) continue;
       if (
         !this.visibleComponents.has(fromPad.componentId) ||
         !this.visibleComponents.has(toPad.componentId)
       ) {
-        return;
+        continue;
       }
 
       const start = this.getPadWorldPos(wire.fromPadId);
       const end = this.getPadWorldPos(wire.toPadId);
-      const curve = this.createWireCurve(start, end, wire.waypoints, idx);
+      const pairKey = [fromPad.componentId, toPad.componentId].sort().join('|');
+      const mostlyNS = Math.abs(end.z - start.z) >= Math.abs(end.x - start.x);
+      const sortKey = mostlyNS ? (start.x + end.x) * 0.5 : (start.z + end.z) * 0.5;
 
-      const isHeavyPower =
-        fromPad.role === 'BAT_POS' ||
-        fromPad.role === 'BAT_NEG' ||
-        fromPad.role === 'CAP_POS' ||
-        fromPad.role === 'CAP_NEG' ||
-        toPad.role === 'BAT_POS' ||
-        toPad.role === 'BAT_NEG' ||
-        toPad.role === 'CAP_POS' ||
-        toPad.role === 'CAP_NEG';
-      const isMotorPhase =
-        fromPad.role === 'MOTOR_PHASE_MOTOR' ||
-        fromPad.role === 'MOTOR_PHASE_ESC' ||
-        toPad.role === 'MOTOR_PHASE_MOTOR' ||
-        toPad.role === 'MOTOR_PHASE_ESC';
-      const radius = wire.awg
-        ? WIRE_GAUGE_META[wire.awg].radius
-        : isHeavyPower
-          ? 0.095
-          : isMotorPhase
-            ? 0.068
-            : 0.048;
-      const tubularSegments = wire.waypoints && wire.waypoints.length > 0 ? 36 : 22;
+      const list = groups.get(pairKey) ?? [];
+      list.push({ wire, fromPad, toPad, pairKey, start, end, sortKey });
+      groups.set(pairKey, list);
+    }
 
-      const geo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
-      const mat = new THREE.MeshStandardMaterial({
-        color: WIRE_COLOR_HEX[wire.color],
-        roughness: 0.42,
-        metalness: 0.12,
-        emissive: '#000000',
-        emissiveIntensity: 0,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.castShadow = true;
-      mesh.userData = { wireId: wire.id };
-      this.wiresGroup.add(mesh);
-
-      this.wireVisuals.set(wire.id, { wire, mesh, material: mat });
-      this.wireHitMeshes.push(mesh);
+    const tieMaterial = new THREE.MeshStandardMaterial({
+      color: '#0f172a',
+      roughness: 0.6,
+      metalness: 0.15,
     });
 
+    for (const [pairKey, items] of groups.entries()) {
+      items.sort((a, b) => a.sortKey - b.sortKey || a.wire.id.localeCompare(b.wire.id));
+      const midpoints: THREE.Vector3[] = [];
+      let bundleTangent = new THREE.Vector3(0, 0, 1);
+
+      items.forEach((item, laneIdx) => {
+        const laneOffset = laneIdx - (items.length - 1) / 2;
+        const curve = this.createManagedWireCurve(
+          item.start,
+          item.end,
+          pairKey,
+          laneOffset,
+          item.wire.waypoints,
+          this.stackBlend,
+        );
+        midpoints.push(curve.getPoint(0.5));
+        if (laneIdx === Math.floor(items.length / 2)) {
+          bundleTangent = curve.getTangent(0.5).normalize();
+        }
+
+        const isHeavyPower =
+          item.fromPad.role === 'BAT_POS' ||
+          item.fromPad.role === 'BAT_NEG' ||
+          item.fromPad.role === 'CAP_POS' ||
+          item.fromPad.role === 'CAP_NEG' ||
+          item.toPad.role === 'BAT_POS' ||
+          item.toPad.role === 'BAT_NEG' ||
+          item.toPad.role === 'CAP_POS' ||
+          item.toPad.role === 'CAP_NEG';
+        const isMotorPhase =
+          item.fromPad.role === 'MOTOR_PHASE_MOTOR' ||
+          item.fromPad.role === 'MOTOR_PHASE_ESC' ||
+          item.toPad.role === 'MOTOR_PHASE_MOTOR' ||
+          item.toPad.role === 'MOTOR_PHASE_ESC';
+        const radius = item.wire.awg
+          ? WIRE_GAUGE_META[item.wire.awg].radius
+          : isHeavyPower
+            ? 0.095
+            : isMotorPhase
+              ? 0.068
+              : 0.048;
+        const tubularSegments = item.wire.waypoints && item.wire.waypoints.length > 0 ? 36 : 26;
+
+        const geo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
+        const mat = new THREE.MeshStandardMaterial({
+          color: WIRE_COLOR_HEX[item.wire.color],
+          roughness: 0.42,
+          metalness: 0.12,
+          emissive: '#000000',
+          emissiveIntensity: 0,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        mesh.userData = { wireId: item.wire.id };
+        this.wiresGroup.add(mesh);
+
+        this.wireVisuals.set(item.wire.id, { wire: item.wire, mesh, material: mat });
+        this.wireHitMeshes.push(mesh);
+      });
+
+      // Add sleek black cable-tie collar on 3-phase motor bundles & 3+ wire FC<->ESC harnesses
+      if (
+        (pairKey.includes('motor') && items.length >= 2) ||
+        (pairKey === 'esc|fc' && items.length >= 3)
+      ) {
+        const center = new THREE.Vector3();
+        for (const p of midpoints) center.add(p);
+        center.divideScalar(midpoints.length);
+
+        const maxSpread = midpoints.reduce(
+          (acc, p) => Math.max(acc, p.distanceTo(center)),
+          0.08,
+        );
+        const collarGeo = new THREE.BoxGeometry(
+          Math.max(0.24, maxSpread * 2 + 0.16),
+          0.16,
+          0.14,
+        );
+        const collar = new THREE.Mesh(collarGeo, tieMaterial.clone());
+        collar.position.copy(center);
+        // Align collar perpendicular to the wire bundle tangent
+        const yaw = Math.atan2(bundleTangent.x, bundleTangent.z);
+        collar.rotation.y = yaw;
+        this.wireTiesGroup.add(collar);
+      }
+    }
+
+    tieMaterial.dispose();
     this.refreshWireAppearance();
   }
 
@@ -2115,7 +2401,7 @@ export class DroneWorkbench3D {
 
     const curve =
       pts.length === 2
-        ? this.createWireCurve(pts[0], pts[1], undefined, 0)
+        ? this.createManagedWireCurve(pts[0], pts[1], 'preview', 0, undefined, this.stackBlend)
         : new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.35);
     const sampled = curve.getPoints(24);
 
@@ -2228,26 +2514,35 @@ export class DroneWorkbench3D {
     for (const [id, group] of this.componentGroups.entries()) {
       const target = this.componentTargets.get(id);
       if (!target) continue;
-      if (group.position.distanceToSquared(target) > 0.0004) {
-        group.position.lerp(target, Math.min(1, dt * 8));
+      const distSq = group.position.distanceToSquared(target);
+      if (distSq > 0.0002) {
+        group.position.lerp(target, Math.min(1, dt * 8.5));
+        if (group.position.distanceToSquared(target) <= 0.0002) {
+          group.position.copy(target);
+        }
         anyMoved = true;
       }
     }
     if (anyMoved) {
       this.rebuildWires();
       this.syncMultimeterProbePositions();
+      this.syncUsbCablePosition();
     }
   }
 
   private animateMotors(dt: number): void {
     if (!this.currentReport) return;
+    const isMotorTest = this.currentReport.subsystems.motorTestActive;
     for (const ms of this.currentReport.subsystems.motors) {
       if (!ms.spinning) continue;
       const rotor = this.motorRotors.get(ms.componentId);
       if (!rotor) continue;
       const activeDir = ms.actualDirection ?? ms.expectedDirection;
       const dir = activeDir === 'CW' ? -1 : 1;
-      rotor.rotation.y += dir * dt * 22 * this.throttleSpinMultiplier;
+      const speedMult = isMotorTest
+        ? 0.35 + (ms.throttlePct ?? 0.2) * 3.1
+        : this.throttleSpinMultiplier;
+      rotor.rotation.y += dir * dt * 22 * speedMult;
     }
   }
 

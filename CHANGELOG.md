@@ -2,6 +2,25 @@
 
 All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
 
+## [0.10.0-mvp] - 2027-01-02 (Test Candidate)
+
+### Added & Improved — Betaflight 4.5.1 Studio, Virtual MSP v1/v2 FC & Live `app.betaflight.com` Bridge + Anti-Overlap Spread-to-Stack Cable Management
+- **Shared Virtual Betaflight 4.5.1 MSP v1/v2 Flight Controller & CLI Engine (`web/src/sim/virtualMspFc.ts`):**
+  - Implemented a pure, deterministic binary **MSP v1 (`$M<` / `$M>`)** & **MSP v2 (`$X<` / `$X>`)** responder (`MSP_API_VERSION` 1.46, `MSP_FC_VARIANT` `BTFL`, `MSP_FC_VERSION` `4.5.1`, `MSP_BOARD_INFO`, `MSP_STATUS_EX` with real Arming Disable Flags, `MSP_CF_SERIAL_CONFIG` & `MSP2_COMMON_SERIAL_CONFIG`, `MSP_RX_CONFIG`, `MSP_RC`, `MSP_MODE_RANGES`, `MSP_MOTOR`, `MSP_SET_MOTOR`, `MSP_RAW_GPS`, `MSP_ANALOG`, `MSP_BATTERY_STATE`, `MSP_EEPROM_WRITE`, `MSP_REBOOT`) plus authentic **`#` CLI shell mode**.
+  - Added working Betaflight CLI commands (`help`, `version`, `status`, `diff`, `diff all`, `serial`, `resource`, `set ...`, `feature ...`, `aux ...`, `defaults`, `save`) and **Copy / Import `diff all`** so real quad configs can be pasted directly into the sandbox.
+- **Draggable & Minimizable 9-Tab Betaflight 4.5.1 Studio + BF Mini-Bar:**
+  - Replaced the blocking modal with a floating, touch/mouse-draggable **Betaflight Studio (`#bf-studio-dock`)** and a compact **`BF 4.5` Mini-Bar** (`USB-C`, `M1–M4` motor blips, `STOP`, `⤢ Expand`) so builders can watch 3D motors spin live right beneath Betaflight.
+  - Added 9 live-linked tabs: **`Setup`** (Arming Disable Flags, Acc Calibrate, Defaults), **`Ports`** (USB VCP lock + UART conflict guard), **`Power`** (live 4S/6S ADC voltage, current, cap ripple), **`Receiver`** (live `AETR` bars + interactive Virtual Radio Sticks & `AUX1–AUX4` switches), **`Modes`**, **`Motors`** (mandatory *"Props are OFF"* safety switch + **Master & M1–M4 live sliders** spinning individual 3D motors & tripping `1A`/`2A` Smoke Stopper under load), **`GPS/OSD`** (live Betaflight OSD goggle preview + SmartAudio VTX), **`CLI`**, and **`⚡ Live Link`** (built-in MSP Handshake self-test + live RX/TX hex packet inspector).
+- **Live Link to Actual `app.betaflight.com` (`MspBridgeServer.kt` + `scripts/msp-ws-relay.mjs`):**
+  - Built a zero-dependency Kotlin local **RFC 6455 WebSocket + Raw TCP MSP Bridge** (`MspBridgeServer.kt`, port `5761`) wired into `MainActivity.kt`: defaults to **`127.0.0.1` loopback** (for Chrome split-screen `app.betaflight.com` → `ws://127.0.0.1:5761/serial`) with an opt-in **LAN Wi-Fi** toggle (`tcp://<ip>:5761` / `ws://<ip>:5761/serial`) to link a laptop browser or Betaflight Desktop/Mobile app live to the phone's 3D quad.
+  - Added `android.permission.INTERNET` strictly for local loopback/LAN MSP socket binding while keeping WebView 100% offline via `OfflineAssetPolicy`.
+  - Included zero-dependency `scripts/msp-ws-relay.mjs` for desktop browser users linking `app.betaflight.com` locally.
+- **Realistic 3D USB-C Cable Plug & `4V5` vs. `9V` Power Behavior:**
+  - Added a 3D USB-C cable (`DroneWorkbench3D.setUsbConnected`) snapping into the FC port: plugging **USB-C only** powers the FC `5V` & `4V5` rails (bringing ELRS & GPS online in Betaflight) while keeping `VBAT` at `0.00V`, `9V` VTX OFF, and motors locked until LiPo is plugged in.
+- **Improved Wiring Overlaps, Cable Management & Smooth Spread-to-Stack Transitions:**
+  - Upgraded `DroneWorkbench3D` wire routing to **pair-grouped parallel non-overlapping ribbon lanes** with dedicated vertical elevation tiers per subsystem (`power`, `motor`, `esc-fc`, `camera`, `servo`, `elrs`, `vtx`, `gps`), automatic matte-black **cable-tie bundle collars**, and smooth continuous **`stackBlend`** interpolation where the 8-pin `FC↔ESC` harness folds cleanly out the rear stack edge (instead of clipping through the FC PCB!).
+  - Relocated **M10 GPS** `stackPos` onto an elevated rear TPU mast (`x: -2.05, y: 2.15, z: 3.55`) to eliminate physical overlap with the front FPV camera in Stack view.
+
 ## [0.9.0-mvp] - 2026-12-31 (Test Candidate)
 
 ### Added & Improved — Draggable & Minimizable UNI-T UT136B+ Mini-LCD Strip + Independent `+`/`−` 3D Probes

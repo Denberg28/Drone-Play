@@ -319,6 +319,7 @@ export function measureWithMultimeter(
     redPadId: string | null;
     blackPadId: string | null;
     powered: boolean;
+    usbConnected?: boolean;
     smokeStopperEnabled: boolean;
     smokeStopperMode?: SmokeStopperMode;
     packCells?: PackCells;
@@ -390,6 +391,7 @@ export function measureWithMultimeter(
   const uf = buildNetlist(wires, true);
   const report = simulateCircuit(wires, {
     powered,
+    usbConnected: options.usbConnected,
     smokeStopperEnabled,
     smokeStopperMode: options.smokeStopperMode,
     packCells,
@@ -681,15 +683,20 @@ export function simulateCircuit(
   wires: Wire[],
   options: {
     powered: boolean;
+    usbConnected?: boolean;
     smokeStopperEnabled: boolean;
     smokeStopperMode?: SmokeStopperMode;
     packCells?: PackCells;
     betaflightConfig?: BetaflightConfig;
     hardware?: HardwareSelection;
     txState?: Partial<RadioTxState>;
+    bfMotorTestValues?: Partial<Record<1 | 2 | 3 | 4, number>>;
+    mspActive?: boolean;
+    cliActive?: boolean;
   },
 ): SimulationReport {
   const { powered } = options;
+  const usbConnected = Boolean(options.usbConnected);
   const packCells: PackCells = options.packCells ?? 4;
   const packVolts = getPackFullVoltage(packCells);
   const explicitStopperMode = options.smokeStopperMode;
@@ -1493,11 +1500,16 @@ export function simulateCircuit(
   const bfConfigComplete = bfPortsReady && bfReceiverReady && bfMotorsAligned && bfModesReady;
 
   const safePowerActive = powered && batteryAttached && !hasCriticalFault;
+  const fcLowVoltageShort =
+    uf.connected('fc:5v_u1', 'fc:gnd') || uf.connected('fc:3v3', 'fc:gnd');
+  const usbLogicPower = usbConnected && !fcLowVoltageShort;
   let escPowered = safePowerActive;
-  let fcPowered =
+  const fcPoweredByBat =
     escPowered && uf.connected('esc:vbat_out', 'fc:vbat') && uf.connected('esc:gnd_out', 'fc:gnd');
+  let fcPowered = fcPoweredByBat || usbLogicPower;
+  const usbPoweredOnly = usbLogicPower && !fcPoweredByBat;
   let bec5vActive = fcPowered;
-  let bec9vActive = fcPowered;
+  let bec9vActive = fcPoweredByBat;
 
   let escTelemetryLinked =
     escPowered &&
@@ -1523,7 +1535,7 @@ export function simulateCircuit(
     bfSerialPortOk &&
     bfReceiverReady &&
     faults.length === 0;
-  let txArmed = txBound && bfModesReady && Boolean(options.txState?.armed);
+  let txArmed = txBound && bfModesReady && escPowered && Boolean(options.txState?.armed);
   const txThrottlePct = txArmed
     ? Math.max(0, Math.min(100, options.txState?.throttlePct ?? 0))
     : 0;
@@ -1563,6 +1575,12 @@ export function simulateCircuit(
     !faults.some((f) => f.affectedComponents.includes('servo'));
   let servoActive = servoPowered && servoSignalLinked;
 
+  const bfTestMap = options.bfMotorTestValues;
+  const motorTestActive = Boolean(
+    bfTestMap &&
+      ([1, 2, 3, 4] as const).some((idx) => (bfTestMap[idx] ?? 1000) > 1015),
+  );
+
   let motorsReadyCount = 0;
   let allSignalsOk = true;
   for (const ms of motorStatuses) {
@@ -1570,7 +1588,22 @@ export function simulateCircuit(
     if (ms.phasesConnected === 3 && !ms.faulted) {
       motorsReadyCount++;
       if (escPowered && fcPowered && ms.signalConnected) {
-        ms.spinning = true;
+        if (motorTestActive) {
+          const testPwm = bfTestMap?.[ms.motorIndex] ?? 1000;
+          if (testPwm > 1015) {
+            ms.spinning = true;
+            ms.throttlePct = Math.max(0.05, Math.min(1, (testPwm - 1000) / 1000));
+          } else {
+            ms.spinning = false;
+            ms.throttlePct = 0;
+          }
+        } else {
+          ms.spinning = true;
+          ms.throttlePct = txArmed ? Math.max(0.12, txThrottlePct / 100) : 0.15;
+        }
+      } else {
+        ms.spinning = false;
+        ms.throttlePct = 0;
       }
     }
   }
@@ -1589,9 +1622,19 @@ export function simulateCircuit(
       if (cameraPowered) estimatedCurrentAmps += 0.14;
       if (vtxPowered) estimatedCurrentAmps += 0.38;
       if (servoActive) estimatedCurrentAmps += 0.18;
-      const perMotorAmps = 0.45 + (txThrottlePct / 100) * 2.8;
-      estimatedCurrentAmps += motorStatuses.filter((m) => m.spinning).length * perMotorAmps;
+      if (motorTestActive) {
+        for (const ms of motorStatuses) {
+          if (ms.spinning) {
+            estimatedCurrentAmps += 0.45 + (ms.throttlePct ?? 0) * 3.2;
+          }
+        }
+      } else {
+        const perMotorAmps = 0.45 + (txThrottlePct / 100) * 2.8;
+        estimatedCurrentAmps += motorStatuses.filter((m) => m.spinning).length * perMotorAmps;
+      }
     }
+  } else if (usbPoweredOnly) {
+    estimatedCurrentAmps = 0.19 + (elrsPowered ? 0.08 : 0) + (gpsPowered ? 0.09 : 0);
   }
 
   // Real-world VIFLY ShortSaver 1A / 2A current-limit tripping on excessive live motor/throttle load
@@ -1607,18 +1650,18 @@ export function simulateCircuit(
       smokeStopperTripped = true;
       estimatedCurrentAmps = explicitStopperMode === '1a' ? 1.0 : 2.0;
       escPowered = false;
-      fcPowered = false;
-      bec5vActive = false;
+      fcPowered = usbLogicPower;
+      bec5vActive = usbLogicPower;
       bec9vActive = false;
       escTelemetryLinked = false;
       currentSensorLinked = false;
-      elrsPowered = false;
-      elrsLinked = false;
+      elrsPowered = usbLogicPower && uf.connected('fc:5v_u1', 'elrs:5v') && uf.connected('fc:gnd', 'elrs:gnd');
+      elrsLinked = elrsPowered && elrsPhysicallyWired && !faults.some((f) => f.affectedComponents.includes('elrs'));
       txBound = false;
       txArmed = false;
-      gpsPowered = false;
-      gpsUartLinked = false;
-      compassLinked = false;
+      gpsPowered = usbLogicPower && uf.connected('fc:5v_u2', 'gps:5v') && uf.connected('fc:gnd', 'gps:gnd');
+      gpsUartLinked = gpsPowered && gpsPhysicallyWired;
+      compassLinked = gpsPowered && uf.connected('fc:sda', 'gps:sda') && uf.connected('fc:scl', 'gps:scl');
       cameraPowered = false;
       cameraVideoLinked = false;
       vtxPowered = false;
@@ -1630,9 +1673,23 @@ export function simulateCircuit(
       servoActive = false;
       for (const ms of motorStatuses) {
         ms.spinning = false;
+        ms.throttlePct = 0;
       }
     }
   }
+
+  // Authentic Betaflight Arming Disable Flags derived directly from electrical + firmware state
+  const armingDisableFlags: string[] = [];
+  if (!escPowered) armingDisableFlags.push('UNPOWERED');
+  if (smokeStopperTripped || magicSmoke) armingDisableFlags.push('OVERLOAD');
+  if (!elrsLinked || !bfSerialPortOk || !bfReceiverReady) armingDisableFlags.push('RXLOSS');
+  if (!bfModesReady) armingDisableFlags.push('NO_ARM_MODE');
+  if (options.txState && (options.txState.throttlePct ?? 0) > 5 && !txArmed) {
+    armingDisableFlags.push('THROTTLE');
+  }
+  if (options.mspActive) armingDisableFlags.push('MSP');
+  if (options.cliActive) armingDisableFlags.push('CLI');
+  if (motorTestActive) armingDisableFlags.push('MOTOR_TEST');
 
   const readyForBenchHover =
     escPowered &&
@@ -1658,6 +1715,7 @@ export function simulateCircuit(
 
   return {
     powered,
+    usbConnected,
     packCells,
     smokeStopperEnabled,
     smokeStopperMode,
@@ -1669,6 +1727,8 @@ export function simulateCircuit(
     subsystems: {
       batteryAttached,
       capacitorFiltered,
+      usbConnected,
+      usbPoweredOnly,
       escPowered,
       fcPowered,
       bec5vActive,
@@ -1678,6 +1738,7 @@ export function simulateCircuit(
       currentSensorLinked,
       motorsReadyCount,
       motors: motorStatuses,
+      motorTestActive,
       elrsPowered,
       elrsLinked,
       txBound,
@@ -1699,6 +1760,7 @@ export function simulateCircuit(
       bfMotorsAligned,
       bfModesReady,
       bfConfigComplete,
+      armingDisableFlags,
       readyForBenchHover,
     },
     damagedComponents: Array.from(damagedSet),

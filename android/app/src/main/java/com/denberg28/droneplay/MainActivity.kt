@@ -20,18 +20,47 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import java.util.Base64
 
-/* Android — MainActivity hosting the 100% offline 3D Drone Play workbench
+/* Android — MainActivity hosting the 100% offline 3D Drone Build workbench
    Serves web/dist bundled under assets/www via WebViewAssetLoader, provides
-   native haptic feedback via DronePlayAndroid bridge, and pauses WebGL on background. */
+   native haptic feedback and the opt-in local loopback/LAN MSP WebSocket+TCP
+   bridge (for live linking app.betaflight.com) via DronePlayAndroid bridge. */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var mspBridge: MspBridgeServer
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableImmersiveWorkbench()
+
+        mspBridge = MspBridgeServer(
+            listenPort = MspBridgeServer.DEFAULT_PORT,
+            onBytesFromClient = { bytes ->
+                val b64 = Base64.getEncoder().encodeToString(bytes)
+                runOnUiThread {
+                    if (::webView.isInitialized) {
+                        webView.evaluateJavascript(
+                            "window.__droneBuildMspRx && window.__droneBuildMspRx(${JSONObject.quote(b64)});",
+                            null
+                        )
+                    }
+                }
+            },
+            onStatusChanged = { json ->
+                runOnUiThread {
+                    if (::webView.isInitialized) {
+                        webView.evaluateJavascript(
+                            "window.__droneBuildMspStatus && window.__droneBuildMspStatus(${JSONObject.quote(json)});",
+                            null
+                        )
+                    }
+                }
+            }
+        )
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -50,7 +79,7 @@ class MainActivity : AppCompatActivity() {
                 cacheMode = WebSettings.LOAD_NO_CACHE
             }
 
-            addJavascriptInterface(DronePlayBridge(this@MainActivity), "DronePlayAndroid")
+            addJavascriptInterface(DronePlayBridge(this@MainActivity, mspBridge), "DronePlayAndroid")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
@@ -87,6 +116,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::mspBridge.isInitialized) {
+            mspBridge.stop()
+        }
         webView.destroy()
         super.onDestroy()
     }
@@ -99,8 +131,11 @@ class MainActivity : AppCompatActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    /* Bridge — Tactile hardware haptic feedback exposed to the offline 3D bench */
-    private class DronePlayBridge(private val context: Context) {
+    /* Bridge — Tactile hardware haptic feedback & local MSP bridge exposed to the 3D bench */
+    private class DronePlayBridge(
+        private val context: Context,
+        private val mspBridge: MspBridgeServer
+    ) {
 
         private fun getVibrator(): Vibrator? {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -135,6 +170,25 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "0.9.0-mvp"
+        fun startMspBridge(allowLan: Boolean): String = mspBridge.start(allowLan)
+
+        @JavascriptInterface
+        fun stopMspBridge(): String = mspBridge.stop()
+
+        @JavascriptInterface
+        fun getMspBridgeStatus(): String = mspBridge.statusJson()
+
+        @JavascriptInterface
+        fun sendMspBase64(base64Payload: String) {
+            try {
+                val bytes = Base64.getDecoder().decode(base64Payload)
+                mspBridge.sendToClient(bytes)
+            } catch (_: Exception) {
+                // Ignore malformed payload
+            }
+        }
+
+        @JavascriptInterface
+        fun getAppVersion(): String = "0.10.0-mvp"
     }
 }
