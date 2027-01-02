@@ -2,6 +2,19 @@
 
 All notable changes to **Drone Build** (formerly Drone Play, package `com.denberg28.droneplay`) are documented in this file.
 
+## [0.11.0-mvp] - 2027-01-02 (Test Candidate)
+
+### Fixed & Enhanced — 3D Obstacle-Aware FPV Cable Router (Zero PCB Piercing) & Perfectly Sized Safe-Zone App Logo
+- **True 3D Obstacle-Aware FPV Cable Routing Engine (`web/src/scene/wireRouter3D.ts`):**
+  - Eliminated unrealistic PCB/component wire piercing across both **Spread** and **Stack** views by modeling every visible 3D component (`fc`, `esc`, `battery`, `cap`, `camera`, `vtx`, `elrs`, `gps`, `servo`, `motor1–4`) plus all 4 M3 brass stack standoffs as solid 3D keep-out volumes (`ObstacleBox`) with slab-method segment intersection detection and real-world perimeter detouring.
+  - **Flat Rear XT60 & Low-ESR Cap Power Corridor:** `battery|esc` and `cap|esc` leads now exit horizontally straight back at ESC height (`y ≈ 0.54`) strictly *below* the stacked FC PCB (`y = 1.34`) before rising gently behind the stack—zero FC piercing and zero collision with the 8-pin ribbon.
+  - **Open Inter-Board Air-Gap Tunnel for `ESC ↔ FC` JST-SH Ribbon:** In Stack view, all 8 JST-SH wires (`T·C·S4·S3·S2·S1·+·-`) rise cleanly off the ESC front pads into the open inter-board air cavity (`y ≈ 0.96`, strictly above ESC & XT60 leads and strictly below FC underside, inside the 4 brass standoffs), exit cleanly behind the FC rear edge, and curl up onto the FC header with zero ESC or FC piercing.
+  - **Stack Rear-Deck Clearance & Deterministic 3D Collision Verification:** Refined VTX (`z = 4.15`), GPS rear mast (`z = 4.05`), and Battery (`z = 6.6`) Stack clearances and added automated 3D geometric collision unit tests (`web/src/scene/wireRouter3D.test.ts`) mathematically proving **0 PCB/component penetrations** across the full 13-part Master Build in both Spread and Stack views.
+- **Redesigned Simplistic, Perfectly Symmetrical Safe-Zone App Logo:**
+  - Redesigned `ic_launcher_foreground.xml` strictly inside Google's Android Adaptive Icon **`66dp` safe-zone circle** (max outer stroke radius `27.0dp < 33dp` safe radius around `(54, 54)`), fixing corner clipping of the 4 outer motor rings on Circle, Squircle, Rounded-Square, and APK installer icons.
+  - Balanced exact 4-way geometric symmetry: rounded `16×16dp` central FC PCB with centered forward chevron, four `45°` arms, and four `5.2dp` brushless motor stator rings + centered `1.7dp` shaft hubs in crisp `#FFFFFF` on `#0F2A52` Dark Blue.
+  - Synchronized the web favicon SVG and top-left HUD brand mark in `web/index.html` to match the redesigned symmetrical emblem.
+
 ## [0.10.0-mvp] - 2027-01-02 (Test Candidate)
 
 ### Added & Improved — Betaflight 4.5.1 Studio, Virtual MSP v1/v2 FC & Live `app.betaflight.com` Bridge + Anti-Overlap Spread-to-Stack Cable Management
