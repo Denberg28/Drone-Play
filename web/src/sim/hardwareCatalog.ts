@@ -497,7 +497,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     description:
       'Main 4S flight pack with XT60 leads (LIPO- left, LIPO+ right matching SpeedyBee BLS 55A ESC). Always verify continuity first.',
     spreadPos: { x: 0, y: 0.45, z: 6.7 },
-    stackPos: { x: 0, y: 0.55, z: 6.2 },
+    stackPos: { x: 0, y: 0.55, z: 6.6 },
     size: { x: 3.4, y: 0.9, z: 1.7 },
     pads: [
       {
@@ -1480,7 +1480,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     description:
       'M10 GNSS + Compass pod directly north of FC (stacks onto rear elevated TPU mast). Pin order changes dynamically between HGLRC M100 and Walksnail WS-M181!',
     spreadPos: { x: 0, y: 0.22, z: -6.9 },
-    stackPos: { x: -2.05, y: 2.15, z: 3.55 },
+    stackPos: { x: -2.05, y: 2.15, z: 4.05 },
     size: { x: 3.2, y: 0.2, z: 2.1 },
     pads: [
       {
@@ -1589,7 +1589,7 @@ export const HARDWARE_CATALOG: ComponentDef[] = [
     description:
       '800mW 5.8GHz analog video transmitter with SmartAudio. Power from FC 9V BEC & GND, route VID to FC VTX, and SA to FC TX (T1).',
     spreadPos: { x: 4.95, y: 0.22, z: -5.25 },
-    stackPos: { x: 0.75, y: 1.25, z: 3.35 },
+    stackPos: { x: 0.85, y: 1.35, z: 4.15 },
     size: { x: 1.9, y: 0.22, z: 2.35 },
     pads: [
       {

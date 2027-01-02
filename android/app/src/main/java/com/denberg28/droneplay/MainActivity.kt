@@ -189,6 +189,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "0.10.0-mvp"
+        fun getAppVersion(): String = "0.11.0-mvp"
     }
 }

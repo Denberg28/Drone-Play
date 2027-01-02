@@ -26,6 +26,7 @@ import type {
   Wire,
   WireColor,
 } from '../sim/types';
+import { computeFpvWirePath, type ObstacleBox } from './wireRouter3D';
 
 /* 3D — Interactive FPV Drone Workbench Renderer (Three.js)
    Supports:
@@ -1935,135 +1936,62 @@ export class DroneWorkbench3D {
     return Math.max(0, Math.min(1, dy / 1.15));
   }
 
-  private getPeripheralTierLift(pairKey: string): number {
-    if (pairKey.includes('battery') || pairKey.includes('cap')) return 0.34;
-    if (pairKey.includes('motor')) return 0.36;
-    if (pairKey === 'esc|fc') return 0.32;
-    if (pairKey.includes('camera')) return 0.5;
-    if (pairKey.includes('servo')) return 0.58;
-    if (pairKey.includes('elrs')) return 0.68;
-    if (pairKey.includes('vtx')) return 0.84;
-    if (pairKey.includes('gps')) return 1.02;
-    return 0.62;
-  }
+  private collectSceneObstacles(stackBlend: number): ObstacleBox[] {
+    const obstacles: ObstacleBox[] = [];
+    const fcProfile =
+      FC_BOARD_PROFILES[this.hardware.fcBoardId] ?? FC_BOARD_PROFILES.speedybee_f405_v4;
 
-  private createManagedWireCurve(
-    start: THREE.Vector3,
-    end: THREE.Vector3,
-    pairKey: string,
-    laneOffset: number,
-    waypoints: Vec3[] | undefined,
-    stackBlend: number,
-  ): THREE.Curve<THREE.Vector3> {
-    const dx = end.x - start.x;
-    const dz = end.z - start.z;
-    const horizDist = Math.hypot(dx, dz);
-
-    // Perpendicular horizontal unit vector for crisp parallel non-overlapping ribbon lanes
-    const perpX = horizDist > 0.05 ? -dz / horizDist : 1;
-    const perpZ = horizDist > 0.05 ? dx / horizDist : 0;
-    const laneSpacing = pairKey.includes('battery') || pairKey.includes('cap')
-      ? 0.22
-      : pairKey.includes('motor')
-        ? 0.145
-        : pairKey === 'esc|fc'
-          ? 0.055
-          : 0.13;
-    const latX = perpX * laneOffset * laneSpacing;
-    const latZ = perpZ * laneOffset * laneSpacing;
-
-    const managedPoints = (): THREE.Vector3[] => {
-      // 1. FC <-> ESC 8-pin JST-SH Ribbon Harness: folds neatly out the rear stack edge when stacked!
-      if (pairKey === 'esc|fc') {
-        const lower = start.y <= end.y ? start : end;
-        const upper = start.y <= end.y ? end : start;
-        const reversed = start.y > end.y;
-        const exitZ = Math.max(lower.z, upper.z) + 0.25 + stackBlend * 1.15;
-        const midY = (lower.y + upper.y) * 0.5;
-        const spreadArchY = Math.max(lower.y, upper.y) + 0.28 + Math.abs(laneOffset) * 0.015;
-        const p1 = new THREE.Vector3(
-          lower.x,
-          lower.y + 0.12 + (1 - stackBlend) * 0.1,
-          THREE.MathUtils.lerp(lower.z + (upper.z - lower.z) * 0.22, exitZ, stackBlend),
-        );
-        const pMid = new THREE.Vector3(
-          (lower.x + upper.x) * 0.5,
-          THREE.MathUtils.lerp(spreadArchY, midY, stackBlend),
-          THREE.MathUtils.lerp((lower.z + upper.z) * 0.5, exitZ + 0.22, stackBlend),
-        );
-        const p2 = new THREE.Vector3(
-          upper.x,
-          upper.y + 0.12 + (1 - stackBlend) * 0.1,
-          THREE.MathUtils.lerp(upper.z - (upper.z - lower.z) * 0.22, exitZ, stackBlend),
-        );
-        const ordered = [lower.clone(), p1, pMid, p2, upper.clone()];
-        return reversed ? ordered.reverse() : ordered;
-      }
-
-      // 2. Motor 3-Phase Arm-Hugging Cable Bundles (parallel lanes, zero criss-cross)
-      if (pairKey.includes('motor')) {
-        const lift = THREE.MathUtils.lerp(0.36, 0.24, stackBlend) + Math.abs(laneOffset) * 0.025;
-        const q1 = start.clone().lerp(end, 0.25);
-        const mid = start.clone().lerp(end, 0.5);
-        const q3 = start.clone().lerp(end, 0.75);
-        const baseY = Math.max(start.y, end.y);
-        q1.set(q1.x + latX * 0.75, Math.max(start.y + 0.16, baseY + lift * 0.75), q1.z + latZ * 0.75);
-        mid.set(mid.x + latX, baseY + lift, mid.z + latZ);
-        q3.set(q3.x + latX * 0.75, Math.max(end.y + 0.16, baseY + lift * 0.75), q3.z + latZ * 0.75);
-        return [start.clone(), q1, mid, q3, end.clone()];
-      }
-
-      // 3. Heavy XT60 / Low-ESR Cap Leads + Peripheral Bundles with Dedicated Vertical Tiers
-      const baseTier = this.getPeripheralTierLift(pairKey);
-      const distBoost = Math.min(0.65, horizDist * 0.065);
-      const tierY =
-        Math.max(start.y, end.y) +
-        baseTier * THREE.MathUtils.lerp(1.0, 0.78, stackBlend) +
-        distBoost +
-        Math.abs(laneOffset) * 0.03;
-
-      const sStub = new THREE.Vector3(
-        start.x + latX * 0.35,
-        Math.max(start.y + 0.2, tierY * 0.85),
-        start.z + latZ * 0.35,
-      );
-      const mid = new THREE.Vector3(
-        (start.x + end.x) * 0.5 + latX,
-        tierY,
-        (start.z + end.z) * 0.5 + latZ,
-      );
-      const eStub = new THREE.Vector3(
-        end.x + latX * 0.35,
-        Math.max(end.y + 0.2, tierY * 0.85),
-        end.z + latZ * 0.35,
-      );
-      return [start.clone(), sStub, mid, eStub, end.clone()];
-    };
-
-    const autoPts = managedPoints();
-
-    // Smoothly blend custom user-drawn Tap-to-Route waypoints out into clean stacked routing during Spread->Stack!
-    if (waypoints && waypoints.length > 0 && stackBlend < 0.92) {
-      const liftY = 0.58 + Math.abs(laneOffset) * 0.07;
-      const autoMid = autoPts[Math.floor(autoPts.length / 2)];
-      const blendedWaypoints = waypoints.map((wp) =>
-        new THREE.Vector3(
-          THREE.MathUtils.lerp(wp.x, autoMid.x, stackBlend),
-          THREE.MathUtils.lerp(Math.max(wp.y, liftY), autoMid.y, stackBlend),
-          THREE.MathUtils.lerp(wp.z, autoMid.z, stackBlend),
-        ),
-      );
-      const pts: THREE.Vector3[] = [
-        start.clone(),
-        new THREE.Vector3(start.x, Math.max(start.y + 0.28, liftY), start.z),
-        ...blendedWaypoints,
-        new THREE.Vector3(end.x, Math.max(end.y + 0.28, liftY), end.z),
-        end.clone(),
-      ];
-      return new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.35);
+    for (const comp of HARDWARE_CATALOG) {
+      if (!this.visibleComponents.has(comp.id)) continue;
+      const group = this.componentGroups.get(comp.id);
+      if (!group) continue;
+      const size = comp.id === 'fc' ? fcProfile.size : comp.size;
+      const hx = size.x * 0.5;
+      const hy = size.y * 0.5;
+      const hz = size.z * 0.5;
+      obstacles.push({
+        id: comp.id,
+        componentId: comp.id,
+        minX: group.position.x - hx,
+        maxX: group.position.x + hx,
+        minY: group.position.y - hy,
+        maxY: group.position.y + hy,
+        minZ: group.position.z - hz,
+        maxZ: group.position.z + hz,
+      });
     }
 
-    return new THREE.CatmullRomCurve3(autoPts, false, 'centripetal', 0.35);
+    // Include the 4 M3 brass stack standoffs as physical obstacles when morphed into Stack view
+    if (stackBlend > 0.25) {
+      const sOff = STACK_HOLE_OFFSET;
+      const corners: [number, number][] = [
+        [-sOff, -sOff],
+        [sOff, -sOff],
+        [-sOff, sOff],
+        [sOff, sOff],
+      ];
+      corners.forEach(([ox, oz], i) => {
+        obstacles.push({
+          id: `standoff_${i}`,
+          componentId: 'standoff',
+          minX: ox - 0.22,
+          maxX: ox + 0.22,
+          minY: 0.16,
+          maxY: 1.7,
+          minZ: oz - 0.22,
+          maxZ: oz + 0.22,
+        });
+      });
+    }
+
+    return obstacles;
+  }
+
+  private createPreviewArch(start: THREE.Vector3, end: THREE.Vector3): THREE.Curve<THREE.Vector3> {
+    const mid = start.clone().lerp(end, 0.5);
+    const dist = start.distanceTo(end);
+    mid.y = Math.max(start.y, end.y) + Math.min(1.1, 0.35 + dist * 0.12);
+    return new THREE.QuadraticBezierCurve3(start, mid, end);
   }
 
   private rebuildWires(): void {
@@ -2084,6 +2012,7 @@ export class DroneWorkbench3D {
 
     this.scene.updateMatrixWorld(true);
     this.stackBlend = this.computeCurrentStackBlend();
+    const obstacles = this.collectSceneObstacles(this.stackBlend);
 
     // Group visible wires by unordered component pair & sort spatially for zero-cross parallel lanes
     interface VisibleWireMeta {
@@ -2120,31 +2049,18 @@ export class DroneWorkbench3D {
     }
 
     const tieMaterial = new THREE.MeshStandardMaterial({
-      color: '#0f172a',
-      roughness: 0.6,
-      metalness: 0.15,
+      color: '#1e293b',
+      roughness: 0.65,
+      metalness: 0.12,
     });
 
     for (const [pairKey, items] of groups.entries()) {
       items.sort((a, b) => a.sortKey - b.sortKey || a.wire.id.localeCompare(b.wire.id));
-      const midpoints: THREE.Vector3[] = [];
+      const tiePoints: THREE.Vector3[] = [];
       let bundleTangent = new THREE.Vector3(0, 0, 1);
 
       items.forEach((item, laneIdx) => {
         const laneOffset = laneIdx - (items.length - 1) / 2;
-        const curve = this.createManagedWireCurve(
-          item.start,
-          item.end,
-          pairKey,
-          laneOffset,
-          item.wire.waypoints,
-          this.stackBlend,
-        );
-        midpoints.push(curve.getPoint(0.5));
-        if (laneIdx === Math.floor(items.length / 2)) {
-          bundleTangent = curve.getTangent(0.5).normalize();
-        }
-
         const isHeavyPower =
           item.fromPad.role === 'BAT_POS' ||
           item.fromPad.role === 'BAT_NEG' ||
@@ -2166,8 +2082,29 @@ export class DroneWorkbench3D {
             : isMotorPhase
               ? 0.068
               : 0.048;
-        const tubularSegments = item.wire.waypoints && item.wire.waypoints.length > 0 ? 36 : 26;
 
+        const routed = computeFpvWirePath({
+          fromComponentId: item.fromPad.componentId,
+          toComponentId: item.toPad.componentId,
+          start: { x: item.start.x, y: item.start.y, z: item.start.z },
+          end: { x: item.end.x, y: item.end.y, z: item.end.z },
+          pairKey,
+          laneOffset,
+          radius,
+          stackBlend: this.stackBlend,
+          waypoints: item.wire.waypoints,
+          obstacles,
+        });
+
+        const curvePts = routed.controlPoints.map((p) => new THREE.Vector3(p.x, p.y, p.z));
+        const curve = new THREE.CatmullRomCurve3(curvePts, false, 'centripetal', 0.25);
+
+        tiePoints.push(curve.getPoint(routed.tieT));
+        if (laneIdx === Math.floor(items.length / 2)) {
+          bundleTangent = curve.getTangent(routed.tieT).normalize();
+        }
+
+        const tubularSegments = Math.max(28, curvePts.length * 7);
         const geo = new THREE.TubeGeometry(curve, tubularSegments, radius, 8, false);
         const mat = new THREE.MeshStandardMaterial({
           color: WIRE_COLOR_HEX[item.wire.color],
@@ -2185,27 +2122,26 @@ export class DroneWorkbench3D {
         this.wireHitMeshes.push(mesh);
       });
 
-      // Add sleek black cable-tie collar on 3-phase motor bundles & 3+ wire FC<->ESC harnesses
+      // Add sleek matte zip-tie collar on 3-phase motor bundles & 3+ wire FC<->ESC harnesses
       if (
         (pairKey.includes('motor') && items.length >= 2) ||
         (pairKey === 'esc|fc' && items.length >= 3)
       ) {
         const center = new THREE.Vector3();
-        for (const p of midpoints) center.add(p);
-        center.divideScalar(midpoints.length);
+        for (const p of tiePoints) center.add(p);
+        center.divideScalar(tiePoints.length);
 
-        const maxSpread = midpoints.reduce(
+        const maxSpread = tiePoints.reduce(
           (acc, p) => Math.max(acc, p.distanceTo(center)),
           0.08,
         );
         const collarGeo = new THREE.BoxGeometry(
-          Math.max(0.24, maxSpread * 2 + 0.16),
-          0.16,
-          0.14,
+          Math.max(0.24, maxSpread * 2 + 0.14),
+          0.11,
+          0.09,
         );
         const collar = new THREE.Mesh(collarGeo, tieMaterial.clone());
         collar.position.copy(center);
-        // Align collar perpendicular to the wire bundle tangent
         const yaw = Math.atan2(bundleTangent.x, bundleTangent.z);
         collar.rotation.y = yaw;
         this.wireTiesGroup.add(collar);
@@ -2401,7 +2337,7 @@ export class DroneWorkbench3D {
 
     const curve =
       pts.length === 2
-        ? this.createManagedWireCurve(pts[0], pts[1], 'preview', 0, undefined, this.stackBlend)
+        ? this.createPreviewArch(pts[0], pts[1])
         : new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.35);
     const sampled = curve.getPoints(24);
 
