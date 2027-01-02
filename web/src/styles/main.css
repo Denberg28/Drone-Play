@@ -2569,6 +2569,20 @@ body {
     font-size: 20px;
   }
 
+  /* Float Betaflight Studio cleanly on top-left in landscape so 3D quad stays unobstructed */
+  .bf-studio-dock {
+    left: 8px;
+    top: 44px;
+    width: 372px;
+    max-width: calc(100vw - 166px);
+    max-height: calc(100vh - 52px);
+  }
+
+  .bf-studio-dock.minimized {
+    width: 288px;
+    max-height: none;
+  }
+
   /* Center route bar & toasts optically inside the open 3D bench area */
   .route-bar {
     bottom: 8px;
@@ -2582,3 +2596,504 @@ body {
     max-width: calc(100vw - 170px);
   }
 }
+
+/* UI — Draggable & Minimizable Betaflight 4.5.1 Studio + Live MSP Bridge */
+.bf-studio-dock {
+  position: fixed;
+  top: 76px;
+  left: 10px;
+  width: min(420px, calc(100vw - 20px));
+  max-height: calc(100vh - 180px);
+  z-index: 36;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+.bf-studio-dock.minimized {
+  width: min(300px, calc(100vw - 20px));
+  max-height: none;
+}
+
+.bf-studio-dock.dragging {
+  opacity: 0.96;
+  filter: drop-shadow(0 12px 26px rgba(15, 42, 82, 0.42));
+}
+
+.bf-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.bf-studio-dock.dragging .bf-draggable {
+  cursor: grabbing;
+}
+
+.bf-full-studio {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  background: #ffffff;
+  border: 2px solid #0f2a52;
+  border-radius: 4px;
+  box-shadow: 0 12px 28px rgba(15, 42, 82, 0.34);
+  overflow: hidden;
+}
+
+.bf-studio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #0f2a52;
+  color: #ffffff;
+  border-bottom: 2px solid #f59e0b;
+}
+
+.bf-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bf-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  background: #f59e0b;
+  color: #0f172a;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.bf-head-titles {
+  min-width: 0;
+}
+
+.bf-head-titles h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.bf-ver-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: #fde047;
+  font-weight: 700;
+}
+
+.bf-head-sub {
+  margin: 1px 0 0;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bf-head-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bf-usb-btn {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 2px;
+  border: 1px solid #64748b;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bf-usb-btn.connected {
+  background: #0ea5e9;
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+
+.bf-stat-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: #1e3a8a;
+  color: #fde047;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.bf-stat-badge.bf-badge-muted {
+  background: #1e293b;
+  color: #94a3b8;
+}
+
+.bf-stat-badge.bf-badge-live {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.bf-win-btn {
+  background: #1e3a8a !important;
+  color: #ffffff !important;
+  border-color: #3b82f6 !important;
+}
+
+.bf-tabs-bar {
+  background: #f1f5f9;
+  border-bottom: 1px solid var(--excel-border);
+  padding: 4px 6px;
+  gap: 4px;
+}
+
+.bf-tabs-bar .filter-tab {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+.bf-tabs-bar .bf-tab-link {
+  border-color: #f59e0b;
+  color: #92400e;
+  background: #fffbeb;
+}
+
+.bf-tabs-bar .bf-tab-link.active {
+  background: #d97706;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
+.bf-studio-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #f8fafc;
+}
+
+/* Minimized BF Mini-Bar */
+.bf-mini-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px 6px;
+  background: #0f2a52;
+  border: 2px solid #f59e0b;
+  border-radius: 4px;
+  box-shadow: 0 8px 20px rgba(15, 42, 82, 0.36);
+  color: #ffffff;
+}
+
+.bf-mini-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bf-mini-brand {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #fde047;
+  margin-right: auto;
+}
+
+.bf-mini-pill {
+  padding: 2px 5px;
+  border-radius: 2px;
+  background: #1e3a8a;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.bf-mini-pill.on {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.bf-mini-pill.bf-pill-live {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.bf-mini-actions {
+  display: grid;
+  grid-template-columns: 1.35fr repeat(4, 1fr) 1.15fr;
+  gap: 4px;
+}
+
+.bf-mini-btn {
+  height: 24px;
+  border: 1px solid #334155;
+  border-radius: 2px;
+  background: #1e293b;
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bf-mini-btn.active {
+  background: #f59e0b;
+  border-color: #fde047;
+  color: #0f172a;
+}
+
+.bf-mini-btn.bf-mini-stop {
+  background: #991b1b;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+/* Studio Internal Controls: Flags, Sliders, OSD, CLI, Live Link */
+.bf-flag-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bf-flag-chip {
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.bf-flag-chip.ok {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.bf-safety-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 3px;
+  border: 1.5px solid #dc2626;
+  background: #fef2f2;
+}
+
+.bf-safety-box.armed-test {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.bf-slider-row {
+  display: grid;
+  grid-template-columns: 54px 1fr 48px;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #0f2a52;
+}
+
+.bf-slider-row input[type='range'] {
+  width: 100%;
+  accent-color: #0f2a52;
+}
+
+.bf-slider-row.master input[type='range'] {
+  accent-color: #d97706;
+}
+
+.bf-tx-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.bf-aux-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.bf-aux-btn {
+  height: 26px;
+  border: 1px solid var(--excel-border);
+  border-radius: 2px;
+  background: #ffffff;
+  color: #0f2a52;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bf-aux-btn.on {
+  background: #0f2a52;
+  border-color: #0f2a52;
+  color: #fde047;
+}
+
+/* Betaflight OSD Goggle Preview */
+.bf-osd-screen {
+  position: relative;
+  height: 118px;
+  border-radius: 3px;
+  border: 2px solid #0f172a;
+  background: radial-gradient(circle at 50% 42%, #334155 0%, #0f172a 85%);
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-shadow: 0 1px 2px #000000;
+  letter-spacing: 0.04em;
+}
+
+.bf-osd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bf-osd-center {
+  text-align: center;
+  font-size: 11px;
+  color: #fde047;
+}
+
+/* Betaflight CLI Terminal */
+.bf-cli-log {
+  height: 145px;
+  overflow-y: auto;
+  padding: 7px 8px;
+  border-radius: 3px;
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: #86efac;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.38;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.bf-cli-input-row {
+  display: flex;
+  gap: 5px;
+}
+
+.bf-cli-input {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #334155;
+  border-radius: 2px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.bf-cli-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bf-cli-chip {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--excel-border);
+  border-radius: 2px;
+  background: #ffffff;
+  color: #0f2a52;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bf-cli-chip:hover {
+  background: #e2e8f0;
+}
+
+/* Live MSP Link & Packet Inspector */
+.bf-url-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+  background: #0f172a;
+  color: #38bdf8;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  user-select: text;
+}
+
+.bf-msp-trace {
+  height: 120px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 3px;
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.bf-trace-rx {
+  color: #38bdf8;
+}
+
+.bf-trace-tx {
+  color: #4ade80;
+}
+
+.bf-diff-import {
+  width: 100%;
+  min-height: 62px;
+  padding: 6px;
+  border: 1px solid var(--excel-border);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  resize: vertical;
+}
+
